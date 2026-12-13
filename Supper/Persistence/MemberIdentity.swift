@@ -26,7 +26,7 @@ final class MemberIdentity {
     }
     func resolve(accountID: String) {
         if let previous = saved.accountID, previous != accountID {
-            // An account switch must never adopt the previous person's offline reactions.
+            // An account switch must never adopt the previous person's offline identity.
             let key = "memberIdentity.account." + accountID
             saved = Saved(id: UserDefaults.standard.string(forKey: key) ?? UUID().uuidString, name: "Me", accountID: accountID)
         } else { saved.accountID = accountID }

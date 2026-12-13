@@ -43,8 +43,6 @@ struct URLImportView: View {
                     .listRowBackground(Color.clear)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(SupperStyle.canvas)
             .navigationTitle("Import from URL")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -17,8 +17,10 @@ struct RecipeLibraryView: View {
     let transition: Namespace.ID
     let openRecipe: (RecipeRoute) -> Void
     @State private var showingAddRecipe = false
-    @State private var showingCollections = false
-    @State private var showingTags = false
+    @State private var organization: LibraryOrganization?
+    @State private var organizingRecipe: Recipe?
+    @State private var fillingCollection: RecipeCollection?
+    @State private var selectedKind: OrganizationKind = .collections
     @State private var showingHousehold = false
     @State private var showingPicker = false
     @State private var showingSearchAssistant = false
@@ -32,7 +34,7 @@ struct RecipeLibraryView: View {
     private var columns: [GridItem] { Array(repeating: GridItem(.flexible(minimum: 0), spacing: 16, alignment: .top), count: columnCount) }
     private var scope: RecipeBrowseScope { isSearch ? .all : (isExplore ? .explore : .recipes) }
     private var scopedRecipes: [Recipe] { store.recipes.filter { scope.includes($0) } }
-    private var filteredRecipes: [Recipe] { scopedRecipes.filter { filter.matches($0, collections: store.collections, memberID: store.currentMemberID, members: store.members) } }
+    private var filteredRecipes: [Recipe] { scopedRecipes.filter { filter.matches($0, collections: store.collections) } }
     private var allTags: [String] { Array(Set(store.recipes.flatMap(\.tags))).sorted() }
     private var libraryContent: some View {
         ScrollView {
@@ -45,7 +47,9 @@ struct RecipeLibraryView: View {
                     .accessibilityIdentifier("openRecipeDiscovery")
                 }
                 if !scopedRecipes.isEmpty || filter.hasFilters {
-                    RecipeFilterChips(filter: $filter, scope: scope)
+                    RecipeFilterChips(filter: $filter, scope: scope) { kind in
+                        organization = LibraryOrganization(kind)
+                    }
                 }
                 if isSearch && filter.query.split(whereSeparator: \.isWhitespace).count > 1 {
                     Button("Interpret this search", systemImage: "sparkle.magnifyingglass") { showingSearchAssistant = true }
@@ -88,14 +92,18 @@ struct RecipeLibraryView: View {
     private func collectionCarousel(_ collection: RecipeCollection) -> some View {
         let recipes = scopedRecipes.filter { $0.collectionIDs.contains(collection.id) }
         return VStack(alignment: .leading, spacing: 12) {
-            Button { filter.collectionIDs = [collection.id] } label: {
-                HStack { Text(collection.name).font(.title2.bold()); Spacer(); Image(systemName: "arrow.right").font(.subheadline) }
-            }.buttonStyle(.plain).padding(.horizontal, 20)
             if recipes.isEmpty {
-                Label("Drop a recipe here", systemImage: "tray.and.arrow.down")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 64).padding(.horizontal, 20)
+                HStack {
+                    Text(collection.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Add Recipes", systemImage: "plus") { fillingCollection = collection }
+                        .font(.subheadline).buttonStyle(.bordered)
+                        .accessibilityIdentifier("fillCollection-" + collection.name)
+                }.padding(.horizontal, 20).frame(minHeight: 60)
             } else {
+                Button { filter.collectionIDs = [collection.id] } label: {
+                    HStack { Text(collection.name).font(.title2.bold()); Spacer(); Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.secondary) }
+                }.buttonStyle(.plain).padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 16) {
                         ForEach(recipes) { recipe in
@@ -132,15 +140,17 @@ struct RecipeLibraryView: View {
                         }.accessibilityIdentifier("openRecipeDiscovery")
                     }
                     Button("Pick something", systemImage: "dice") { showingPicker = true }
-                    Button("Manage tags", systemImage: "tag") { showingTags = true }.accessibilityIdentifier("manageTags")
+                    if isExplore || isSearch {
+                        Button("Collections and Tags", systemImage: "folder") { organization = LibraryOrganization(.collections) }
+                    }
                     if !isSearch { Button("Household", systemImage: "person.2") { showingHousehold = true } }
                 }
             }
             if !isSearch {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !isExplore {
-                        Button("Collections", systemImage: "rectangle.stack") { showingCollections = true }.accessibilityIdentifier("editCollections")
-                            .accessibilityHint("Create collections and arrange homepage sections")
+                        Button("Collections and Tags", systemImage: "folder") { organization = LibraryOrganization(.collections) }
+                            .accessibilityIdentifier("organizeLibrary")
                     }
                     Button("Add recipe", systemImage: "plus") { showingAddRecipe = true }.accessibilityIdentifier("addRecipe")
                 }
@@ -157,8 +167,9 @@ struct RecipeLibraryView: View {
             Button("Cancel", role: .cancel) { deletingRecipe = nil }
         } message: { recipe in Text("Delete \(recipe.title) from the household library?") }
         .sheet(isPresented: $showingDiscovery) { RecipeDiscoveryView(model: discovery) }
-        .sheet(isPresented: $showingCollections) { CollectionsView() }
-        .sheet(isPresented: $showingTags) { TagsView() }
+        .sheet(item: $organization) { LibraryOrganizationView(organization: $0) }
+        .sheet(item: $fillingCollection) { AddCollectionRecipesView(collection: $0) }
+        .sheet(item: $organizingRecipe) { RecipeOrganizationSheet(recipe: $0, kind: selectedKind) }
         .sheet(isPresented: $showingHousehold) { HouseholdSettingsView() }
         .sheet(isPresented: $showingPicker) { PickRecipeView(recipes: filteredRecipes) { id in showingPicker = false; openRecipe(RecipeRoute(recipeID: id)) } }
         .sheet(isPresented: $showingSearchAssistant) { SearchAssistanceView(initialQuery: filter.query, collections: store.collections, tags: allTags) { filter = $0; showingSearchAssistant = false } }
@@ -171,19 +182,11 @@ struct RecipeLibraryView: View {
             .contextMenu {
                 Button("Open recipe", systemImage: "arrow.up.right") { openRecipe(route) }
                 RecipeLocationButton(recipe: recipe)
-                Menu("Collection", systemImage: "folder") {
-                    ForEach(store.collections.filter { $0.id != RecipeCollection.exploreID }) { collection in
-                        Toggle(collection.name, isOn: Binding(get: {
-                            store.recipes.first(where: { $0.id == recipe.id })?.collectionIDs.contains(collection.id) ?? false
-                        }, set: { selected in
-                            guard let current = store.recipes.first(where: { $0.id == recipe.id }) else { return }
-                            var ids = current.collectionIDs
-                            if selected { ids.insert(collection.id) } else { ids.remove(collection.id) }
-                            do { try store.setMemberships(ids, recipeID: recipe.id) }
-                            catch { store.errorMessage = error.localizedDescription }
-                        })).accessibilityIdentifier("cardCollection-" + collection.name)
-                    }
-                    Button("Manage collections…", systemImage: "folder.badge.plus") { showingCollections = true }
+                ForEach(OrganizationKind.allCases) { kind in
+                    Button(kind.rawValue, systemImage: kind.symbol) {
+                        selectedKind = kind
+                        organizingRecipe = recipe
+                    }.accessibilityIdentifier(kind == .collections ? "cardCollections" : "cardTags")
                 }
                 Button("Add to groceries", systemImage: "cart.badge.plus") { groceryRecipe = recipe }
                     .disabled(recipe.ingredients.isEmpty).accessibilityIdentifier("cardAddToGroceries")

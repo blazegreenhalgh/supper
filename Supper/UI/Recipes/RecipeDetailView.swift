@@ -5,13 +5,11 @@ struct RecipeDetailView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(EditorialPhotos.self) private var editorialPhotos
-    @State private var editorial = EditorialPhoto()
     let recipeID: UUID
     private var preview: Binding<Recipe>?
     @State private var showingIngredients = false
     @State private var showingEditor = false
-    @State private var showingCollections = false
-    @State private var showingTags = false
+    @State private var organizing: OrganizationKind?
     @State private var selectedServings: Int?
     @State private var section = "Ingredients"
     @State private var byShoppingCategory = false
@@ -26,55 +24,47 @@ struct RecipeDetailView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         if recipe.imageData != nil { hero(recipe) }
-                        VStack(alignment: .leading, spacing: 26) {
-                            VStack(alignment: .leading, spacing: 14) {
-                                Text(recipe.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                                HStack(spacing: 20) {
-                                    if recipe.imageData == nil && preview == nil { RecipeReactionControl(recipe: recipe) }
-                                    if let duration = recipe.durationMinutes {
-                                        Label("\(duration) min", systemImage: "clock").foregroundStyle(.secondary)
-                                    }
-                                    Button { showingTags = true } label: {
-                                        Label(recipe.tags.isEmpty ? "Add tags" : "Tags · \(recipe.tags.count)", systemImage: "tag")
-                                            .frame(minHeight: 44)
-                                            .contentShape(.rect)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityIdentifier("recipeTags")
-                                    Spacer(minLength: 0)
-                                }.font(.subheadline)
+                        VStack(alignment: .leading, spacing: 22) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(recipe.title).font(.title.bold())
+                                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                                metadata(recipe)
                             }
-                            if preview == nil, let source = recipe.imageData, let household = store.activeHouseholdID {
-                                let pending = editorialPhotos.current(for: recipe, in: household)
-                                if pending != nil || (recipe.ingredients.isEmpty && recipe.steps.isEmpty) {
-                                    photoActions(job: pending ?? editorial, source: source, household: household)
-                                }
+                            if preview == nil, let source = recipe.imageData, let household = store.activeHouseholdID,
+                               let pending = editorialPhotos.current(for: recipe, in: household) {
+                                photoActions(job: pending, source: source, household: household)
                             }
                             if preview == nil && recipe.isInExplore {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Label("Saved to try", systemImage: "safari")
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                    RecipeLocationButton(recipe: recipe).buttonStyle(.bordered)
-                                }
+                                RecipeLocationButton(recipe: recipe).buttonStyle(.bordered)
                             }
                             if recipe.ingredients.isEmpty && recipe.steps.isEmpty {
                                 Button { showingEditor = true } label: {
                                     Label("Add Recipe Details", systemImage: "list.bullet").frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(.borderedProminent).controlSize(.large)
+                                .buttonStyle(.bordered).controlSize(.large)
                                 .accessibilityIdentifier("completeRecipe")
-                            } else if !recipe.ingredients.isEmpty || recipe.servings != nil {
+                            } else if recipe.servings != nil {
                                 servings(recipe)
                             }
-                            if !recipe.ingredients.isEmpty && !recipe.steps.isEmpty {
-                                Picker("Recipe section", selection: $section) {
-                                    Text("Ingredients").tag("Ingredients"); Text("Method").tag("Method")
-                                }.pickerStyle(.segmented)
+                            if !recipe.ingredients.isEmpty {
+                                HStack(spacing: 12) {
+                                    if recipe.steps.isEmpty {
+                                        Text("Ingredients").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                                        Spacer()
+                                    } else {
+                                        Picker("Recipe section", selection: $section) {
+                                            Text("Ingredients").tag("Ingredients")
+                                            Text("Method").tag("Method")
+                                        }.pickerStyle(.segmented)
+                                    }
+                                    if section == "Ingredients" || recipe.steps.isEmpty { ingredientGrouping }
+                                }
                             }
                             if !recipe.ingredients.isEmpty && (section == "Ingredients" || recipe.steps.isEmpty) { ingredients(recipe) }
                             if !recipe.steps.isEmpty && (section == "Method" || recipe.ingredients.isEmpty) { RecipeMethodView(steps: recipe.steps, ingredients: recipe.ingredients, baseServings: recipe.servings, selectedServings: selectedServings) }
-                            if !recipe.notes.isEmpty {
-                                DisclosureGroup("Notes") { Text(recipe.notes).foregroundStyle(.secondary).textSelection(.enabled).padding(.top, 10) }.tint(.primary)
+                            let notes = RecipePhotoProposal.cookingNotes(recipe.notes)
+                            if !notes.isEmpty {
+                                DisclosureGroup("Notes") { Text(notes).foregroundStyle(.secondary).textSelection(.enabled).padding(.top, 10) }.tint(.primary)
                             }
                             if preview == nil && !recipe.ingredients.isEmpty && (section == "Ingredients" || recipe.steps.isEmpty) {
                                 Button { showingIngredients = true } label: {
@@ -102,7 +92,6 @@ struct RecipeDetailView: View {
                         if preview == nil {
                             Menu("Recipe options", systemImage: "ellipsis") {
                                 RecipeLocationButton(recipe: recipe)
-                                Button("Collections", systemImage: "folder") { showingCollections = true }
                                 if !recipe.ingredients.isEmpty {
                                     Button("Add to groceries", systemImage: "cart.badge.plus") { showingIngredients = true }
                                         .accessibilityIdentifier("recipeMenuAddToGroceries")
@@ -117,31 +106,49 @@ struct RecipeDetailView: View {
                     else { AddRecipeView(recipe: recipe) }
                 }
                 .sheet(isPresented: $showingIngredients) { AddIngredientsToGroceryView(recipe: recipe, servings: selectedServings ?? recipe.servings) }
-                .sheet(isPresented: $showingCollections) { CollectionMembershipView(recipe: recipe) }
-                .sheet(isPresented: $showingTags) {
-                    Group {
-                        if let preview {
-                            RecipeTagsSheet(recipe: recipe, onSaveTags: { tags in
-                                var edited = preview.wrappedValue
-                                edited.tags = tags
-                                preview.wrappedValue = edited
-                            })
-                        } else { RecipeTagsSheet(recipe: recipe) }
-                    }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                .sheet(item: $organizing) { kind in
+                    if let preview {
+                        RecipeOrganizationSheet(recipe: recipe, kind: kind, isPreview: true) { draft, _ in
+                            preview.wrappedValue.tags = draft.tags
+                            preview.wrappedValue.collectionIDs = draft.collectionIDs
+                        }
+                    } else { RecipeOrganizationSheet(recipe: recipe, kind: kind) }
                 }
                 .onAppear { if selectedServings == nil { selectedServings = recipe.servings } }
                 .onChange(of: recipe.servings) { _, value in selectedServings = value }
             } else { ContentUnavailableView("Recipe unavailable", systemImage: "fork.knife") }
         }
     }
-    private func photoActions(job: EditorialPhoto, source: Data, household: UUID) -> some View {
-        EditorialPhotoControls(job: job, source: source, saved: true, onStart: {
-            guard let recipe, recipe.imageData == source, store.activeHouseholdID == household else {
-                job.reset()
-                return
+    private func metadata(_ recipe: Recipe) -> some View {
+        let names = store.userCollections.filter { recipe.collectionIDs.contains($0.id) }.map(\.name)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { metadataItems(recipe, collections: names) }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 0) { metadataItems(recipe, collections: names) }
+        }
+        .font(.subheadline).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private func metadataItems(_ recipe: Recipe, collections: [String]) -> some View {
+        if let duration = recipe.durationMinutes {
+            Label("\(duration) min", systemImage: "clock")
+        }
+        ForEach(OrganizationKind.allCases) { kind in
+            let items = kind == .collections ? collections : recipe.tags
+            let label = (items.first ?? kind.rawValue) + (items.count > 1 ? " +\(items.count - 1)" : "")
+            Button { organizing = kind } label: {
+                Label(label, systemImage: kind.symbol)
+                    .lineLimit(2).frame(minHeight: 44).contentShape(.rect)
             }
-            editorialPhotos.retain(job, for: recipe, in: household)
-        }) { proposal in
+            .buttonStyle(.borderless)
+            .foregroundStyle(.tint)
+            .accessibilityLabel(kind.rawValue)
+            .accessibilityValue(items.joined(separator: ", "))
+            .accessibilityIdentifier(kind == .collections ? "recipeCollections" : "recipeTags")
+        }
+    }
+
+    private func photoActions(job: EditorialPhoto, source: Data, household: UUID) -> some View {
+        EditorialPhotoControls(job: job, source: source, saved: true) { proposal in
             guard store.activeHouseholdID == household,
                   let latest = store.recipes.first(where: { $0.id == recipeID }),
                   editorialPhotos.current(for: latest, in: household) === job else {
@@ -153,16 +160,13 @@ struct RecipeDetailView: View {
     }
 
     private func hero(_ recipe: Recipe) -> some View {
-        Color.clear.aspectRatio(1, contentMode: .fit).frame(maxHeight: 520)
+        Color.clear.aspectRatio(1.16, contentMode: .fit).frame(maxHeight: 480)
             .overlay { RecipeImage(data: recipe.imageData) }
             .overlay(alignment: .bottom) {
                 if !reduceTransparency {
                     LinearGradient(colors: [SupperStyle.canvas.opacity(0), SupperStyle.canvas], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 85).allowsHitTesting(false)
+                        .frame(height: 50).allowsHitTesting(false)
                 }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if preview == nil { RecipeReactionControl(recipe: recipe).padding(.trailing, 20).padding(.bottom, 40) }
             }
             .accessibilityIdentifier("recipeHero")
     }
@@ -176,22 +180,22 @@ struct RecipeDetailView: View {
                     Button("Reset to recipe’s \(base) servings") { selectedServings = base }.font(.caption)
                 }
             }
-        } else {
-            Button("Set base servings", systemImage: "person.2.badge.plus") { showingEditor = true }.buttonStyle(.bordered)
         }
     }
+    private var ingredientGrouping: some View {
+        Menu("Ingredient grouping", systemImage: "line.3.horizontal.decrease") {
+            Picker("Organise ingredients by", selection: $byShoppingCategory) {
+                Text("Recipe sections").tag(false)
+                Text("Shopping categories").tag(true)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 44, minHeight: 44)
+    }
+
     private func ingredients(_ recipe: Recipe) -> some View {
         let scaled = recipe.ingredients.map { $0.scaled(from: recipe.servings, to: selectedServings) }
         return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Ingredients").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Menu {
-                    Picker("Organise ingredients by", selection: $byShoppingCategory) {
-                        Text("Recipe sections").tag(false); Text("Shopping categories").tag(true)
-                    }
-                } label: { Image(systemName: "line.3.horizontal.decrease") }.accessibilityLabel("Ingredient grouping")
-            }
             ForEach(IngredientSection.sections(scaled, byShoppingCategory: byShoppingCategory)) { group in
                 VStack(alignment: .leading, spacing: 8) {
                     if group.title != "Ingredients" { Text(group.title.capitalized).font(.subheadline.weight(.semibold)).textCase(nil).padding(.top, 12).accessibilityAddTraits(.isHeader) }
@@ -206,41 +210,6 @@ struct RecipeDetailView: View {
     }
 }
 
-struct RecipeReactionControl: View {
-    @EnvironmentObject private var store: RecipeStore
-    let recipe: Recipe
-    private var own: RecipeReaction? { recipe.reactions.first { ReactionIdentity.canonical($0.personID, members: store.members) == store.currentMemberID } }
-    var body: some View {
-        Menu {
-            Section("Your reaction") {
-                ForEach(["❤️", "😍", "👍", "😐", "👎"], id: \.self) { emoji in
-                    Button { react(own?.emoji == emoji ? nil : emoji) } label: {
-                        if own?.emoji == emoji { Label(emoji, systemImage: "checkmark") } else { Text(emoji) }
-                    }
-                }
-                if own != nil { Button("Remove my reaction", role: .destructive) { react(nil) } }
-            }
-            if !recipe.reactions.isEmpty {
-                Section("Household reactions") {
-                    ForEach(recipe.reactions) { reaction in Text("\(reaction.emoji)  \(store.memberName(reaction.personID))") }
-                }
-            }
-        } label: {
-            if recipe.reactions.isEmpty { Image(systemName: "face.smiling").font(.subheadline).padding(3) }
-            else {
-                HStack(spacing: 3) {
-                    ForEach(recipe.reactions.prefix(3)) { Text($0.emoji).font(.subheadline) }
-                    if recipe.reactions.count > 3 { Text("+\(recipe.reactions.count - 3)").font(.caption) }
-                }.padding(3)
-            }
-        }
-        .supperGlassButton().controlSize(.small)
-        .accessibilityLabel("Household reactions").accessibilityValue(own.map { "Your reaction: \($0.emoji)" } ?? "Add your reaction")
-    }
-    private func react(_ emoji: String?) {
-        do { try store.setReaction(emoji, for: recipe) } catch { store.errorMessage = error.localizedDescription }
-    }
-}
 private struct RecipeMethodView: View {
     let steps: [RecipeStep]
     let ingredients: [Ingredient]

@@ -7,8 +7,7 @@ Supper is a shared, visual cookbook for the meals you actually want to make agai
 - Beautiful image-first recipe library
 - Quick add: an image and title are enough
 - Add from recipe URL
-- Duration and tags
-- Individual household reactions
+- Duration, tags and collections
 - Shared grocery list generated from recipe ingredients
 - CloudKit sharing, following the same private/shared-store approach used in Envelope
 - Native SwiftUI UI with Apple-style materials, image bleed and minimal chrome
@@ -19,13 +18,13 @@ Explicitly out of scope: meal history, “cooked it” tracking, last-cooked dat
 
 The first pass includes:
 
-- Recipes + Grocery tab structure
+- Recipes, Groceries, Explore and Search tabs
 - Image-led recipe grid
 - Recipe detail view
 - Quick Add flow with PhotosPicker
 - URL import using common Schema.org Recipe JSON-LD
 - Core Data persistence configured for private + shared CloudKit stores
-- Shared-library-ready data model for recipes, ingredients, steps, reactions and groceries
+- Shared-library-ready data model for recipes, ingredients, steps, collections and groceries
 
 ## CloudKit setup
 
@@ -41,9 +40,15 @@ Pushes to `main` trigger Xcode Cloud builds and deliver successful archives to t
 internal TestFlight **Testing** group. See [TestFlight and Xcode Cloud](docs/testflight.md)
 for the workflow, tester instructions, and verification details.
 
+## Organizing recipes
+
+Tap the folder in Recipes to manage **Collections** and **Tags**. Choose **New Collection** to name it, add recipes and decide whether it appears in Recipes. Open a collection to change its contents or use **Reorder Recipe Sections** to arrange the home screen.
+
+Use the same two options on a recipe, in its editor or by holding a recipe card. Choose entries by tapping them. A new collection created in the editor is saved with the recipe. **Recipe Details** expands and collapses independently.
+
 ## Recipe assistance
 
-Tap **+** in Recipes, take or choose a meal photo, and enter a name. Save immediately, or tap **Create Editorial Photo** before saving. You can browse while Supper creates the cover. Open the recipe, compare **Original** and **Generated**, and select **Use Photo**. The original stays on the saved recipe until you accept. A pending request and an unaccepted result last only for the current session. **Add Recipe Details** lets you enter ingredients and steps or import them later. A name alone also works offline.
+Tap **+** in Recipes, take or choose a meal photo, and enter a name. Save immediately, or tap **Create Editorial Photo** before saving. You can browse while Supper creates the cover. Open the recipe, compare **Original** and **Generated**, and select **Use Photo**. The original stays on the saved recipe until you accept. A pending request and an unaccepted result last only for the current session. **Add Recipe Details** lets you enter ingredients and steps or import them later. A name alone also works offline. After accepting a cover, use **Edit → Photo Options** in the ellipsis menu to make another one.
 
 Add your personal OpenAI API key in Household settings → AI. GPT-5.6 Terra handles published recipe discovery, editor chat, text extraction and step ingredient matching. GPT Image 2.5 Flare creates covers from recipes. GPT Image 2.5 Sunburst creates editorial covers from food photos. Keys stay in this device’s Keychain, not CloudKit. API billing is separate from ChatGPT. See [AI setup and sourcing guarantees](docs/recipe-assistant.md).
 

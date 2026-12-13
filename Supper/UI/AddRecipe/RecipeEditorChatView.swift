@@ -210,7 +210,7 @@ struct RecipeChatMessage: Identifiable {
         }
         if arguments.contains("--ui-testing"), arguments.contains("--recipe-photo-ui-testing"), messages.isEmpty {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 640)).pngData { context in
-                UIColor.systemOrange.setFill()
+                UIColor.systemBlue.setFill()
                 context.fill(CGRect(x: 0, y: 0, width: 640, height: 640))
             }
             // A tall original reproduces scaled-to-fill content extending over

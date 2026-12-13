@@ -30,7 +30,6 @@ public struct Recipe: Identifiable, Hashable, Sendable {
     public var sourceURL: URL?
     public var ingredients: [Ingredient]
     public var steps: [RecipeStep]
-    public var reactions: [RecipeReaction]
     public var collectionIDs: Set<UUID>
     public var createdAt: Date
     public var isInExplore: Bool { collectionIDs.contains(RecipeCollection.exploreID) }
@@ -46,7 +45,6 @@ public struct Recipe: Identifiable, Hashable, Sendable {
         sourceURL: URL? = nil,
         ingredients: [Ingredient] = [],
         steps: [RecipeStep] = [],
-        reactions: [RecipeReaction] = [],
         collectionIDs: Set<UUID> = [],
         createdAt: Date = Date()
     ) {
@@ -60,7 +58,6 @@ public struct Recipe: Identifiable, Hashable, Sendable {
         self.sourceURL = sourceURL
         self.ingredients = ingredients
         self.steps = steps
-        self.reactions = reactions
         self.collectionIDs = collectionIDs
         self.createdAt = createdAt
     }
@@ -118,20 +115,6 @@ public struct RecipeStep: Identifiable, Hashable, Sendable {
             self.init(id: id, text: String(storedText[separator.upperBound...]), order: order,
                       group: String(storedText[..<separator.lowerBound].dropFirst(3)))
         } else { self.init(id: id, text: storedText, order: order) }
-    }
-}
-
-public struct RecipeReaction: Identifiable, Hashable, Sendable {
-    public var id: UUID
-    public var personID: String
-    public var emoji: String
-    public var updatedAt: Date
-
-    public init(id: UUID = UUID(), personID: String, emoji: String, updatedAt: Date = .distantPast) {
-        self.id = id
-        self.personID = personID
-        self.emoji = emoji
-        self.updatedAt = updatedAt
     }
 }
 
@@ -238,12 +221,11 @@ extension RecipeDraft {
         collectionIDs = recipe.collectionIDs
     }
 
-    /// Apply editable fields only. The caller supplies the latest recipe to retain reactions and identity.
+    /// Apply editable fields only. The caller supplies the latest recipe to retain identity.
     public func applying(to original: Recipe) -> Recipe {
         var edited = makeRecipe()
         edited.id = original.id
         edited.createdAt = original.createdAt
-        edited.reactions = original.reactions
         return edited
     }
 
@@ -251,6 +233,7 @@ extension RecipeDraft {
     public func importingDetails(from source: RecipeDraft) -> RecipeDraft {
         var imported = source
         imported.collectionIDs.formUnion(collectionIDs)
+        imported.tags = RecipeTagNames.normalized(tags + source.tags)
         if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { imported.title = title }
         imported.imageData = imageData ?? source.imageData
         if !notes.isEmpty && !imported.notes.contains(notes) {
@@ -315,21 +298,11 @@ public struct HouseholdMember: Identifiable, Hashable, Sendable {
     }
 }
 
-public enum ReactionIdentity {
+public enum HouseholdMemberIdentity {
     public static func canonical(_ id: String, members: [HouseholdMember]) -> String {
         guard id != "me", !id.isEmpty, let member = members.first(where: { $0.id == id }),
               let account = member.accountID, !account.isEmpty else { return id }
         return members.filter { $0.accountID == account }.map(\.id).sorted().first ?? id
-    }
-    public static func deduplicated(_ reactions: [RecipeReaction], members: [HouseholdMember] = []) -> [RecipeReaction] {
-        var seen = Set<String>()
-        return reactions.sorted {
-            $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt
-        }.filter {
-            // Unknown legacy authors cannot safely be attributed to the current member.
-            let key = $0.personID == "me" || $0.personID.isEmpty ? "legacy:" + $0.id.uuidString : canonical($0.personID, members: members)
-            return seen.insert(key).inserted && !$0.emoji.isEmpty
-        }
     }
 }
 

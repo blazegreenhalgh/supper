@@ -43,7 +43,7 @@
 		A3266D574B124DEEB5E298E9 /* CloudRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73ECEE921C42653CD36462D /* CloudRequest.swift */; };
 		1D34E89C5B3132D48E065433 /* MemberIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAEC0D5BE3DA5E1727B5DA9C /* MemberIdentity.swift */; };
 		E83D6FDC4A615D6ADEDEB64A /* OnDeviceRecipeAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6912F8543490F75131B8EDF /* OnDeviceRecipeAssistant.swift */; };
-		D6146A8527F6758A01BD5A76 /* CollectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F605738E18021FC378F701 /* CollectionsView.swift */; };
+		D6146A8527F6758A01BD5A76 /* LibraryOrganizationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F605738E18021FC378F701 /* LibraryOrganizationView.swift */; };
 		1AC275DAAFE5CE3EA7B63B24 /* HouseholdSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30B6A9D1535D088D2DB8A3A /* HouseholdSettingsView.swift */; };
 		562AE1C5D8E80F67996EE0E4 /* RecipeAssistanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13B27DAFBFCDC5F5BB6DCFBC /* RecipeAssistanceView.swift */; };
 		DD0000000000000000000004 = {isa = PBXBuildFile; fileRef = DD0000000000000000000003; };
@@ -54,7 +54,7 @@
 		DA2000000000000000000003 /* RecipeDiscoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1000000000000000000003; };
 		5BA1DF8F4BF7440DAAEB982F /* IngredientFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C2BF08DA5F6AE68DF0B5D /* IngredientFormatting.swift */; };
 		2FBCDBAF7834E5ACBBC9080E /* IngredientFormattingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73A022CFE305EA0D10642F99 /* IngredientFormattingView.swift */; };
-		C756695F354DE8DAB7DAF44B /* RecipeTagsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912689FE4E8AE2202548D2A9 /* RecipeTagsSheet.swift */; };
+		C756695F354DE8DAB7DAF44B /* RecipeOrganizationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912689FE4E8AE2202548D2A9 /* RecipeOrganizationSheet.swift */; };
 		BFF5BC82580CCD8DCA4058A0 /* StepIngredients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8853376FE1EF0794D5FD387B /* StepIngredients.swift */; };
 		26A6F5992E6BD19A2613D525 /* RecipeAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5374F56631EEA4C8B8968F5D; };
 		06E0E84460C8AAD0819392EF /* RecipeEditorAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F71A7D2447F9FD490E41F81; };
@@ -110,7 +110,7 @@
 		A73ECEE921C42653CD36462D /* CloudRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Persistence/CloudRequest.swift"; sourceTree = SOURCE_ROOT; };
 		BAEC0D5BE3DA5E1727B5DA9C /* MemberIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Persistence/MemberIdentity.swift"; sourceTree = SOURCE_ROOT; };
 		E6912F8543490F75131B8EDF /* OnDeviceRecipeAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Services/OnDeviceRecipeAssistant.swift"; sourceTree = SOURCE_ROOT; };
-		27F605738E18021FC378F701 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/Recipes/CollectionsView.swift"; sourceTree = SOURCE_ROOT; };
+		27F605738E18021FC378F701 /* LibraryOrganizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/Recipes/LibraryOrganizationView.swift"; sourceTree = SOURCE_ROOT; };
 		E30B6A9D1535D088D2DB8A3A /* HouseholdSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/Household/HouseholdSettingsView.swift"; sourceTree = SOURCE_ROOT; };
 		13B27DAFBFCDC5F5BB6DCFBC /* RecipeAssistanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/AddRecipe/RecipeAssistanceView.swift"; sourceTree = SOURCE_ROOT; };
 		DD0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/UI/SupperUITests.swift; sourceTree = SOURCE_ROOT; };
@@ -122,7 +122,7 @@
 		DA1000000000000000000003 /* RecipeDiscoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/Recipes/RecipeDiscoveryView.swift"; sourceTree = SOURCE_ROOT; };
 		E35C2BF08DA5F6AE68DF0B5D /* IngredientFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Domain/IngredientFormatting.swift"; sourceTree = SOURCE_ROOT; };
 		73A022CFE305EA0D10642F99 /* IngredientFormattingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/AddRecipe/IngredientFormattingView.swift"; sourceTree = SOURCE_ROOT; };
-		912689FE4E8AE2202548D2A9 /* RecipeTagsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/Recipes/RecipeTagsSheet.swift"; sourceTree = SOURCE_ROOT; };
+		912689FE4E8AE2202548D2A9 /* RecipeOrganizationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/UI/Recipes/RecipeOrganizationSheet.swift"; sourceTree = SOURCE_ROOT; };
 		8853376FE1EF0794D5FD387B /* StepIngredients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Domain/StepIngredients.swift"; sourceTree = SOURCE_ROOT; };
 		5374F56631EEA4C8B8968F5D /* RecipeAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Domain/RecipeAssistant.swift"; sourceTree = SOURCE_ROOT; };
 		4F71A7D2447F9FD490E41F81 /* RecipeEditorAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Supper/Services/RecipeEditorAssistant.swift"; sourceTree = SOURCE_ROOT; };
@@ -174,12 +174,12 @@
 			DA1000000000000000000003,
 			DA1000000000000000000002,
 			DA1000000000000000000001,
-			912689FE4E8AE2202548D2A9 /* RecipeTagsSheet.swift */,
+			912689FE4E8AE2202548D2A9 /* RecipeOrganizationSheet.swift */,
 			73A022CFE305EA0D10642F99 /* IngredientFormattingView.swift */,
 			E35C2BF08DA5F6AE68DF0B5D /* IngredientFormatting.swift */,
 			13B27DAFBFCDC5F5BB6DCFBC /* RecipeAssistanceView.swift */,
 			E30B6A9D1535D088D2DB8A3A /* HouseholdSettingsView.swift */,
-			27F605738E18021FC378F701 /* CollectionsView.swift */,
+			27F605738E18021FC378F701 /* LibraryOrganizationView.swift */,
 			E6912F8543490F75131B8EDF /* OnDeviceRecipeAssistant.swift */,
 			BAEC0D5BE3DA5E1727B5DA9C /* MemberIdentity.swift */,
 			A73ECEE921C42653CD36462D /* CloudRequest.swift */,
@@ -290,14 +290,14 @@
 			DA2000000000000000000003,
 			DA2000000000000000000002,
 			DA2000000000000000000001,
-			C756695F354DE8DAB7DAF44B /* RecipeTagsSheet.swift in Sources */,
+			C756695F354DE8DAB7DAF44B /* RecipeOrganizationSheet.swift in Sources */,
 			2FBCDBAF7834E5ACBBC9080E /* IngredientFormattingView.swift in Sources */,
 			5BA1DF8F4BF7440DAAEB982F /* IngredientFormatting.swift in Sources */,
 			EF0000000000000000000002 /* RecipeContentEditors.swift in Sources */,
 			EF0000000000000000000001 /* RecipeFilterChips.swift in Sources */,
 			562AE1C5D8E80F67996EE0E4 /* RecipeAssistanceView.swift in Sources */,
 			1AC275DAAFE5CE3EA7B63B24 /* HouseholdSettingsView.swift in Sources */,
-			D6146A8527F6758A01BD5A76 /* CollectionsView.swift in Sources */,
+			D6146A8527F6758A01BD5A76 /* LibraryOrganizationView.swift in Sources */,
 			E83D6FDC4A615D6ADEDEB64A /* OnDeviceRecipeAssistant.swift in Sources */,
 			1D34E89C5B3132D48E065433 /* MemberIdentity.swift in Sources */,
 			A3266D574B124DEEB5E298E9 /* CloudRequest.swift in Sources */,

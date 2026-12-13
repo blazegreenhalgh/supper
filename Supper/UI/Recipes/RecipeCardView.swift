@@ -13,19 +13,6 @@ struct RecipeCardView: View {
                 .overlay { RecipeImage(data: recipe.imageData) }
                 .clipShape(.rect(cornerRadius: 22))
                 .modifier(RecipeZoomSource(source: transition))
-                .overlay(alignment: .bottomTrailing) {
-                    if !recipe.reactions.isEmpty {
-                        HStack(spacing: 2) {
-                            ForEach(recipe.reactions.prefix(3)) { reaction in
-                                Text(reaction.emoji)
-                                    .font(.caption)
-                            }
-                        }
-                        .padding(6)
-                        .supperGlassSurface()
-                        .padding(8)
-                    }
-                }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(recipe.title)

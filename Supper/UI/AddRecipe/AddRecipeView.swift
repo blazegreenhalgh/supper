@@ -6,9 +6,10 @@ extension EnvironmentValues {
 
 private struct AssistantToolbar: ViewModifier {
     @Environment(\.openRecipeChat) private var openChat
+    let enabled: Bool
     func body(content: Content) -> some View {
         content.toolbar {
-            if let openChat {
+            if enabled, let openChat {
                 ToolbarItem(placement: .bottomBar) {
                     Button("Ask About Recipe", systemImage: "bubble.left.and.text.bubble.right", action: openChat)
                         .labelStyle(.titleAndIcon)
@@ -20,7 +21,7 @@ private struct AssistantToolbar: ViewModifier {
 }
 
 extension View {
-    func recipeAssistantToolbar() -> some View { modifier(AssistantToolbar()) }
+    func recipeAssistantToolbar(enabled: Bool = true) -> some View { modifier(AssistantToolbar(enabled: enabled)) }
 }
 
 struct AddRecipeView: View {
@@ -35,6 +36,9 @@ struct AddRecipeView: View {
     @State private var photoTask: Task<Void, Never>?
     @State private var editorial = EditorialPhoto()
     @State private var showDetails: Bool
+    @State private var organizing: OrganizationKind?
+    @State private var pendingCollections: [RecipeCollection] = []
+    @State private var acceptedCover: Data?
     @State private var incoming: RecipeDraft?
     @State private var pendingImport: RecipeDraft?
     @State private var confirmingDiscard = false
@@ -96,142 +100,150 @@ struct AddRecipeView: View {
     private var editor: some View {
         NavigationStack {
             Form {
-                MealPhotoPicker(imageData: $draft.imageData, loading: $loadingPhoto, work: $photoTask,
-                                error: $errorMessage, compact: editingOriginalPhoto) {
-                    showingCover = true
-                }
                 Section {
                     TextField("Recipe name", text: $draft.title)
-                        .font(.title3.weight(.semibold))
+                        .font(.title2.bold())
                         .submitLabel(.done)
+                        .padding(.vertical, 6)
+                    MealPhotoPicker(imageData: $draft.imageData, loading: $loadingPhoto,
+                                    work: $photoTask, error: $errorMessage) { showingCover = true }
+                    editorialActions
                 }
-                if !editingOriginalPhoto { editorialActions }
-                if original == nil || (draft.ingredients.isEmpty && draft.steps.isEmpty) {
-                    Section {
-                        if !showDetails {
-                            Button("Add Recipe Details", systemImage: "list.bullet") { showDetails = true }
-                                .accessibilityIdentifier("addRecipeDetails")
+                Section {
+                    ForEach(OrganizationKind.allCases) { kind in
+                        let values = kind == .tags ? draft.tags : collectionNames
+                        Button {
+                            organizing = kind
+                        } label: {
+                            HStack {
+                                Label(kind.rawValue, systemImage: kind.symbol)
+                                Spacer()
+                                Text(values.joined(separator: ", ")).foregroundStyle(.secondary)
+                                    .lineLimit(1).layoutPriority(-1)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            }.contentShape(.rect)
                         }
-                        Menu("Import Recipe", systemImage: "square.and.arrow.down") {
-                            Button("From Website", systemImage: "link") { showingURLImport = true }
-                            Button("From Text or Screenshot", systemImage: "text.viewfinder") { showingAssistant = true }
-                        }.disabled(loadingPhoto)
-                    } footer: {
-                        if !showDetails {
-                            Text("Save with just a name. You can add ingredients and steps later.")
-                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(kind == .tags ? "draftTags" : "draftCollections")
                     }
                 }
-                if showDetails { details }
-                if editingOriginalPhoto { editorialActions }
-                if draft.imageData == nil {
-                    Section {
-                        Button("Find or Generate a Cover", systemImage: "photo.badge.plus") { showingCover = true }
-                            .disabled(loadingPhoto)
-                            .accessibilityIdentifier("generateRecipeCover")
+                Section {
+                    DisclosureGroup(isExpanded: $showDetails) {
+                        details
+                    } label: {
+                        Label("Recipe Details", systemImage: "list.bullet")
                     }
                 }
             }
             .listSectionSpacing(.compact)
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden).background(SupperStyle.canvas)
             .navigationTitle(original == nil ? "New Recipe" : "Edit Recipe").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Cancel", systemImage: "xmark") {
                         if hasChanges { confirmingDiscard = true } else { dismiss() }
-                    }
+                    }.labelStyle(.iconOnly)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Recipe Actions", systemImage: "ellipsis") {
+                        if original == nil {
+                            Button("Ask About Recipe", systemImage: "bubble.left.and.text.bubble.right") { showingChat = true }
+                                .accessibilityIdentifier("openRecipeChat")
+                        }
+                        if original == nil || (draft.ingredients.isEmpty && draft.steps.isEmpty) {
+                            Section("Import Recipe") {
+                                Button("From Website", systemImage: "link") { showingURLImport = true }
+                                Button("From Text or Screenshot", systemImage: "text.viewfinder") { showingAssistant = true }
+                            }
+                        }
+                        Button(draft.imageData == nil ? "Find or Generate a Cover" : "Photo Options", systemImage: "photo.badge.plus") {
+                            showingCover = true
+                        }.accessibilityIdentifier("generateRecipeCover")
+                    }.disabled(loadingPhoto)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(onSaveDraft == nil ? "Save" : "Done", action: save)
+                    Button(onSaveDraft == nil ? "Save" : "Done", systemImage: "checkmark", action: save)
+                        .labelStyle(.iconOnly).buttonStyle(.borderedProminent)
                         .disabled(loadingPhoto || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .recipeAssistantToolbar()
+            .recipeAssistantToolbar(enabled: original != nil)
+            .sheet(item: $organizing) { kind in
+                RecipeOrganizationSheet(recipe: draft.makeRecipe(), kind: kind, pending: pendingCollections, isPreview: onSaveDraft != nil) { selection, pending in
+                    draft.tags = selection.tags
+                    draft.collectionIDs = selection.collectionIDs
+                    pendingCollections = pending
+                }
+            }
             .sheet(isPresented: $showingURLImport, onDismiss: finishImport) { URLImportView(onImported: imported) }
             .sheet(isPresented: $showingAssistant, onDismiss: finishImport) { RecipeAssistanceView(onImported: imported) }
             .sheet(isPresented: $showingCover) { RecipeCoverView(draft: assistantDraft, initialMode: draft.imageData == nil ? .generated : .enhanced) }
             .alert("Replace recipe details?", isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }), presenting: pendingImport) { value in
                 Button("Replace Details", role: .destructive) { applyImport(value) }
                 Button("Keep Draft", role: .cancel) {}
-            } message: { _ in Text("Your name, photo, notes and collections will be kept. Imported details will replace the other fields.") }
+            } message: { _ in Text("Your name, photo, notes, tags and collections will be kept. Imported details will replace the other fields.") }
             .supperError($errorMessage, title: "Recipe")
         }
     }
 
-    private var editingOriginalPhoto: Bool {
-        original != nil && draft.imageData == original?.imageData
+    private var collectionNames: [String] {
+        (store.userCollections + pendingCollections).filter { draft.collectionIDs.contains($0.id) }.map(\.name)
     }
 
     @ViewBuilder private var editorialActions: some View {
-        if let source = draft.imageData, !loadingPhoto, onSaveDraft == nil {
-            Section {
-                if let original, editorialPhotos.current(for: original, in: householdID) != nil,
-                   source == original.imageData {
-                    Text("You can review the pending cover on the recipe.").foregroundStyle(.secondary)
-                } else {
-                    EditorialPhotoControls(job: editorial, source: source, apply: { proposal in
-                        draft = try proposal.applying(to: draft)
-                    })
-                }
+        if let source = draft.imageData, !loadingPhoto, onSaveDraft == nil,
+           source != original?.imageData, source != acceptedCover {
+            EditorialPhotoControls(job: editorial, source: source) { proposal in
+                draft = try proposal.applying(to: draft)
+                acceptedCover = draft.imageData
             }
         }
     }
 
     @ViewBuilder private var details: some View {
-        Section("Recipe") {
-            NavigationLink {
-                IngredientListEditor(content: $draft.ingredientSections, availableSections: draft.methodSections.sections.map(\.title), sourceURL: URL(string: urlText)) {
-                    recipeChat.editingField = $0 ? "ingredient" : nil
-                }
-            } label: {
-                editorLink("Ingredients", systemImage: "carrot", detail: draft.ingredients.isEmpty ? "Add" : "\(draft.ingredients.count) items")
-            }.accessibilityIdentifier("editIngredients")
-            NavigationLink {
-                MethodListEditor(content: $draft.methodSections, availableSections: draft.ingredientSections.sections.map(\.title)) {
-                    recipeChat.editingField = $0 ? "step" : nil
-                }
-            } label: {
-                editorLink("Method", systemImage: "list.number", detail: draft.steps.isEmpty ? "Add" : "\(draft.steps.count) steps")
-            }.accessibilityIdentifier("editMethod")
-        }
-        Section("Time & servings") {
-            LabeledContent("Duration") {
-                HStack(spacing: 4) {
-                    TextField("Optional", value: $draft.durationMinutes, format: .number)
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Duration in minutes")
-                    Text("min").foregroundStyle(.secondary)
-                }
+        NavigationLink {
+            IngredientListEditor(content: $draft.ingredientSections, availableSections: draft.methodSections.sections.map(\.title), sourceURL: URL(string: urlText)) {
+                recipeChat.editingField = $0 ? "ingredient" : nil
             }
-            LabeledContent("Base servings") {
-                TextField("Optional", value: $draft.servings, format: .number)
-                    .keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Base servings")
+        } label: {
+            editorLink("Ingredients", systemImage: "carrot", detail: draft.ingredients.isEmpty ? "Add" : "\(draft.ingredients.count) items")
+        }.accessibilityIdentifier("editIngredients")
+        NavigationLink {
+            MethodListEditor(content: $draft.methodSections, availableSections: draft.ingredientSections.sections.map(\.title)) {
+                recipeChat.editingField = $0 ? "step" : nil
+            }
+        } label: {
+            editorLink("Method", systemImage: "list.number", detail: draft.steps.isEmpty ? "Add" : "\(draft.steps.count) steps")
+        }.accessibilityIdentifier("editMethod")
+        LabeledContent("Duration") {
+            HStack(spacing: 4) {
+                TextField("Minutes", value: $draft.durationMinutes, format: .number)
+                    .keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Duration in minutes")
+                if draft.durationMinutes != nil { Text("min").foregroundStyle(.secondary) }
             }
         }
-        Section("Details") {
-            NavigationLink {
-                RecipeTagsEditor(tags: $draft.tags, draft: draft)
-            } label: { editorLink("Tags", systemImage: "tag", detail: draft.tags.isEmpty ? "Add" : "\(draft.tags.count)") }
-            NavigationLink {
-                DraftCollectionsEditor(selected: $draft.collectionIDs)
-            } label: { editorLink("Collections", systemImage: "folder", detail: draft.collectionIDs.isEmpty ? "Add" : "\(draft.collectionIDs.count)") }
-            NavigationLink {
-                Form {
-                    Section("Notes") { TextField("Anything you’d like to remember", text: $draft.notes, axis: .vertical).lineLimit(8...30) }
-                }.navigationTitle("Notes").navigationBarTitleDisplayMode(.inline)
-            } label: { editorLink("Notes", systemImage: "note.text", detail: draft.notes.isEmpty ? "Add" : "Edit") }
+        LabeledContent("Base servings") {
+            TextField("Optional", value: $draft.servings, format: .number)
+                .keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Base servings")
         }
-        Section("Source") {
-            TextField("Website URL (optional)", text: $urlText).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-        }
+        NavigationLink {
+            Form {
+                Section("Notes") { TextField("Anything you’d like to remember", text: $draft.notes, axis: .vertical).lineLimit(8...30) }
+            }.navigationTitle("Notes").navigationBarTitleDisplayMode(.inline)
+        } label: { editorLink("Notes", systemImage: "note.text", detail: RecipePhotoProposal.cookingNotes(draft.notes).isEmpty ? "Add" : "Edit") }
+        TextField("Website URL (optional)", text: $urlText).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
     }
+
     private var assistantDraft: Binding<RecipeDraft> {
         Binding(get: {
             var value = draft
             let source = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
             value.sourceURL = source.isEmpty ? nil : URL(string: source)
             return value
-        }, set: { draft = $0 })
+        }, set: { value in
+            if value.imageData != draft.imageData { acceptedCover = value.imageData }
+            draft = value
+        })
     }
     private func imported(_ value: RecipeDraft) {
         incoming = value
@@ -279,11 +291,11 @@ struct AddRecipeView: View {
                 onSaveDraft(draft.applying(to: original))
             } else if let original {
                 guard let householdID else { throw SupperError.invalid("Choose a household before saving.") }
-                try store.saveDraft(draft, original: original, householdID: householdID)
+                try store.saveDraft(draft, original: original, householdID: householdID, newCollections: pendingCollections)
             } else {
                 var recipe = draft.makeRecipe()
                 recipe.id = newID
-                try store.addRecipe(recipe)
+                try store.addRecipe(recipe, newCollections: pendingCollections)
             }
             if onSaveDraft == nil, editorial.source != nil, let householdID,
                let recipe = store.recipes.first(where: { $0.id == (original?.id ?? newID) }) {

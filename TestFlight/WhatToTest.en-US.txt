@@ -4,12 +4,15 @@ Save a meal now and add the recipe later
 - Reopen the meal and tap Add Recipe Details. Enter ingredients and steps or import a recipe. Check that your photo and name stay in place.
 - If you use OpenAI, tap Create Editorial Photo before saving. This sends the photo to OpenAI and may incur API charges. Keep Supper open, browse Recipes and look for the preview on the saved meal.
 - Compare Original and Generated. Choose Keep Original or Use Photo and check the saved cover. If generation fails, check that the original is safe and retry is available. Leave API keys out of feedback.
+- After accepting a cover, reopen the recipe before entering ingredients. Check that the editorial prompt stays gone.
+- Add a collection and a tag without expanding Recipe Details. Expand and collapse the details, then save. Reopen the recipe to verify both selections.
+- Open the folder in Recipes and create a collection. Select existing recipes, then check the list and the visibility setting.
 - Try a portrait camera photo, a photo from iCloud and a cancelled selection. Check that the editor stays open and uses only the selected photo.
 
 Explore keeps recipes saved for later separate from your everyday cookbook.
 
 - Keep a recipe from What are you craving? and confirm it appears in Explore, beside Search, without appearing in Recipes.
-- Move it to My Recipes, then back to Explore from the recipe menu. Edits, photos, reactions and other collection memberships should stay intact.
+- Move it to My Recipes, then back to Explore from the recipe menu. Edits, photos and other collection memberships should stay intact.
 - Search should find recipes in both places. Adding a photo and title or importing a URL from Explore should save it there.
 - Check the same separation on both household devices after sync. Existing recipes should stay in Recipes. Explore does not track cooking history.
 

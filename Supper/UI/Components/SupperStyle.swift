@@ -2,9 +2,9 @@ import SwiftUI
 
 enum SupperStyle {
     static let chipSpacing: CGFloat = 8
-    static let canvas = Color("Canvas")
-    static let surface = Color("Surface")
-    static let subtle = Color("Subtle")
+    static let canvas = Color(uiColor: .systemBackground)
+    static let surface = Color(uiColor: .secondarySystemBackground)
+    static let subtle = Color(uiColor: .secondarySystemFill)
 }
 
 extension View {

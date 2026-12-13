@@ -69,21 +69,20 @@ import Testing
     #expect(GroupRecovery.applyUnambiguous(to: [edited], recovered: [imported])[0] == edited)
     #expect(GroupRecovery.suggestions(for: [edited], recovered: [imported, imported]).isEmpty)
 }
-@Test func draftsPreserveRecipeIdentityReactionsAndChildIDs() {
-    let original = Recipe(title: "Before", ingredients: [Ingredient(name: "onion")], steps: [RecipeStep(text: "Cut")], reactions: [RecipeReaction(personID: "Alice", emoji: "❤️")])
+@Test func draftsPreserveRecipeIdentityAndChildIDs() {
+    let original = Recipe(title: "Before", ingredients: [Ingredient(name: "onion")], steps: [RecipeStep(text: "Cut")])
     var draft = RecipeDraft(recipe: original); draft.title = "After"; draft.ingredients[0].quantity = "2"
     let saved = draft.applying(to: original)
-    #expect(saved.id == original.id); #expect(saved.createdAt == original.createdAt); #expect(saved.reactions == original.reactions)
+    #expect(saved.id == original.id); #expect(saved.createdAt == original.createdAt)
     #expect(saved.ingredients[0].id == original.ingredients[0].id); #expect(saved.steps[0].id == original.steps[0].id)
     #expect(original.ingredients[0].quantity.isEmpty)
 }
 @Test func collectionsAndCombinedFiltersUseSamePredicate() {
     let a = RecipeCollection(name: "Weeknights"), b = RecipeCollection(name: "Family")
-    let recipe = Recipe(title: "Chicken", durationMinutes: 25, tags: ["Easy"], notes: "A favourite", ingredients: [Ingredient(name: "lemon")], reactions: [RecipeReaction(personID: "alice", emoji: "❤️")], collectionIDs: [a.id, b.id])
-    var filter = RecipeFilter(); filter.query = "lemon weeknights favourite"; filter.maximumMinutes = 30; filter.tags = ["easy"]; filter.collectionIDs = [a.id, b.id]; filter.reaction = .mine
-    #expect(filter.matches(recipe, collections: [a, b], memberID: "alice"))
-    #expect(!filter.matches(recipe, collections: [a, b], memberID: "bob"))
-    filter.maximumMinutes = 20; #expect(!filter.matches(recipe, collections: [a, b], memberID: "alice"))
+    let recipe = Recipe(title: "Chicken", durationMinutes: 25, tags: ["Easy"], notes: "A favourite", ingredients: [Ingredient(name: "lemon")], collectionIDs: [a.id, b.id])
+    var filter = RecipeFilter(); filter.query = "lemon weeknights favourite"; filter.maximumMinutes = 30; filter.tags = ["easy"]; filter.collectionIDs = [a.id, b.id]
+    #expect(filter.matches(recipe, collections: [a, b]))
+    filter.maximumMinutes = 20; #expect(!filter.matches(recipe, collections: [a, b]))
     #expect(RecipeDraft(recipe: recipe).makeRecipe().collectionIDs.count == 2)
     let natural = RecipeFilter.naturalLanguage("easy chicken under 30 minutes")
     #expect(natural.query == "chicken"); #expect(natural.maximumMinutes == 29); #expect(natural.tags == ["Easy"])
@@ -98,19 +97,16 @@ import Testing
     #expect(recipes.filter(RecipeBrowseScope.all.includes).count == 2)
     var filter = RecipeFilter()
     filter.query = "Chicken"; filter.tags = ["Easy"]; filter.collectionIDs = [dinner.id]
-    #expect(recipes.filter { filter.matches($0, collections: [dinner, .explore], memberID: "me") }.count == 2)
+    #expect(recipes.filter { filter.matches($0, collections: [dinner, .explore]) }.count == 2)
     filter.collectionIDs.insert(RecipeCollection.exploreID)
-    #expect(recipes.filter { filter.matches($0, collections: [dinner, .explore], memberID: "me") }.map(\.id) == [later.id])
+    #expect(recipes.filter { filter.matches($0, collections: [dinner, .explore]) }.map(\.id) == [later.id])
     #expect(RecipeDraft(recipe: later).makeRecipe().isInExplore)
 }
-@Test func reactionsUseMembersNotEmojiAndRespectRemoval() {
+@Test func householdMemberAliasesShareOneIdentity() {
     let members = [HouseholdMember(id: "a", name: "Alice", accountID: "appleA"), HouseholdMember(id: "b", name: "Alice's iPad", accountID: "appleA"), HouseholdMember(id: "c", name: "Bob", accountID: "appleB")]
-    let reactions = [RecipeReaction(personID: "a", emoji: "👍"), RecipeReaction(personID: "b", emoji: "❤️", updatedAt: Date()), RecipeReaction(personID: "c", emoji: "❤️")]
-    let deduped = ReactionIdentity.deduplicated(reactions, members: members)
-    #expect(deduped.count == 2); #expect(deduped.allSatisfy { $0.emoji == "❤️" })
-    let removed = RecipeReaction(personID: "a", emoji: "", updatedAt: Date().addingTimeInterval(10))
-    #expect(ReactionIdentity.deduplicated(reactions + [removed], members: members).count == 1)
-    #expect(ReactionIdentity.canonical("me", members: members) == "me")
+    #expect(HouseholdMemberIdentity.canonical("b", members: members) == "a")
+    #expect(HouseholdMemberIdentity.canonical("c", members: members) == "c")
+    #expect(HouseholdMemberIdentity.canonical("me", members: members) == "me")
 }
 @Test func randomPickerAvoidsImmediateRepeatAndHandlesEmpty() {
     let a = Recipe(title: "A"), b = Recipe(title: "B")

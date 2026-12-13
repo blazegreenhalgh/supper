@@ -18,7 +18,7 @@ struct HouseholdSettingsView: View {
         store.shareProgress != nil || store.checkingCloudAccount || store.removingHouseholdID != nil || store.joiningHousehold
     }
     private var uniqueMembers: [HouseholdMember] {
-        store.members.filter { ReactionIdentity.canonical($0.id, members: store.members) == $0.id }.sorted { $0.name < $1.name }
+        store.members.filter { HouseholdMemberIdentity.canonical($0.id, members: store.members) == $0.id }.sorted { $0.name < $1.name }
     }
     var body: some View {
         NavigationStack {
@@ -35,9 +35,6 @@ struct HouseholdSettingsView: View {
                 Section("Household members") {
                     ForEach(uniqueMembers) { member in
                         LabeledContent(member.name, value: member.id == store.currentMemberID ? "You" : "Member")
-                    }
-                    if store.recipes.contains(where: { $0.reactions.contains(where: { $0.personID == "me" || $0.personID.isEmpty }) }) {
-                        Text("Older reactions without a known author are labelled Previous member.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Section("Household sharing") {

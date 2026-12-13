@@ -29,6 +29,18 @@ public struct RecipePhotoProposal: Identifiable, Sendable {
         case .enhanced: return "AI-generated from your food photo"
         }
     }
+    private static let generatedCredit = "Cover generated with AI (GPT Image 2.5 Flare)."
+    private static let enhancedCredit = "Cover generated with AI using a supplied food photo as reference (GPT Image 2.5 Sunburst)."
+
+    /// Retain provenance in the synced record and editor. Only omit exact,
+    /// app-written paragraphs when showing cooking notes on the recipe.
+    public static func cookingNotes(_ notes: String) -> String {
+        notes.components(separatedBy: "\n\n")
+            .filter { $0 != generatedCredit && $0 != enhancedCredit }
+            .joined(separator: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public func applying(to draft: RecipeDraft) throws -> RecipeDraft {
         guard draft.imageData == previousImage else { throw SupperError.invalid("The recipe photo has changed. Request another photo to keep your newer choice safe.") }
         guard !image.isEmpty, image.count <= 15_000_000 else { throw SupperError.invalid("This photo couldn’t be loaded. Choose another image.") }
@@ -38,10 +50,10 @@ public struct RecipePhotoProposal: Identifiable, Sendable {
             guard let source, let imageURL, RecipeSearchFeed.publicURL(source.url.absoluteString) != nil,
                   RecipeSearchFeed.publicURL(imageURL.absoluteString) != nil else { throw SupperError.invalid("This photo has no verified online source.") }
             credit = "Cover photo: \(source.title)\n\(source.url.absoluteString)\nImage: \(imageURL.absoluteString)"
-        case .generated: credit = "Cover generated with AI (GPT Image 2.5 Flare)."
+        case .generated: credit = Self.generatedCredit
         case .enhanced:
             guard let originalPhoto, !originalPhoto.isEmpty else { throw SupperError.invalid("Choose a food reference photo before generating this cover.") }
-            credit = "Cover generated with AI using a supplied food photo as reference (GPT Image 2.5 Sunburst)."
+            credit = Self.enhancedCredit
         }
         var value = draft; value.imageData = image
         if !value.notes.contains(credit) { value.notes += (value.notes.isEmpty ? "" : "\n\n") + credit }

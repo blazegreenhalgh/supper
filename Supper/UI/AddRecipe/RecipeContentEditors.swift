@@ -102,8 +102,6 @@ private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
             .buttonStyle(.bordered).controlSize(.regular)
             .accessibilityIdentifier("addRecipeSection")
             .onDrop(of: [.supperRecipeContent], isTargeted: nil) { receive($0, section: nil) }
-            Text("Drag rows between sections or drag a heading to move the whole section. Tap a row to edit it.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
         .alert(renamedSection == nil ? "New Section" : "Rename Section", isPresented: $namingSection) {
             TextField("Section name", text: $sectionName)
@@ -317,7 +315,6 @@ private struct IngredientEditor: View {
             }
             if !isNew { Section { Button("Delete ingredient", role: .destructive) { delete(); dismiss() } } }
         }
-        .scrollContentBackground(.hidden).background(SupperStyle.canvas)
         .navigationTitle(isNew ? "Add Ingredient" : "Edit Ingredient").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden()
         .recipeAssistantToolbar()
@@ -393,102 +390,6 @@ private struct MethodStepEditor: View {
                 }.disabled(step.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("saveMethodStep")
             }
-        }
-    }
-}
-
-struct DraftCollectionsEditor: View {
-    @EnvironmentObject private var store: RecipeStore
-    @Binding var selected: Set<UUID>
-    var body: some View {
-        List {
-            Section {
-                ForEach(store.collections) { collection in
-                    Toggle(collection.name, isOn: Binding(get: { selected.contains(collection.id) }, set: { on in
-                        if on { selected.insert(collection.id) } else { selected.remove(collection.id) }
-                    }))
-                }
-            } footer: {
-                Text("Turn on Explore to save this recipe for later. Turn it off to show it in My Recipes.")
-            }
-        }.navigationTitle("Collections").navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct RecipeTagsEditor: View {
-    @EnvironmentObject private var store: RecipeStore
-    @Binding var tags: [String]
-    let draft: RecipeDraft
-    var title = "Tags"
-    @State private var newTag = ""
-    @State private var suggestions: [String] = []
-    @State private var busy = false
-    @State private var task: Task<Void, Never>?
-    @State private var error: String?
-    private var available: [String] { store.tags.filter { candidate in !tags.contains { $0.caseInsensitiveCompare(candidate) == .orderedSame } } }
-    var body: some View {
-        Form {
-            Section {
-                if tags.isEmpty { Text("Add tags to make this recipe easier to find.").foregroundStyle(.secondary) }
-                ForEach(tags, id: \.self) { Text($0) }
-                    .onDelete { tags.remove(atOffsets: $0) }
-            } header: { Text("On this recipe") } footer: {
-                if !tags.isEmpty { Text("Swipe a tag to remove it from this recipe.") }
-            }
-            Section("Add a tag") {
-                HStack {
-                    TextField("Tag name", text: $newTag)
-                        .submitLabel(.done).onSubmit(addTypedTag)
-                        .accessibilityIdentifier("recipeTagsText")
-                    Button("Add tag", systemImage: "plus", action: addTypedTag)
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                        .disabled(RecipeTagNames.clean(newTag).isEmpty)
-                        .accessibilityIdentifier("addSingleRecipeTag")
-                }
-            }
-            if !available.isEmpty {
-                Section("Available tags") {
-                    ForEach(available, id: \.self) { tag in
-                        Button { add(tag) } label: {
-                            HStack { Text(tag); Spacer(); Image(systemName: "plus").foregroundStyle(.secondary) }
-                        }.foregroundStyle(.primary)
-                    }
-                }
-            }
-            Section {
-                if busy {
-                    ProgressView("Suggesting tags…")
-                    Button("Cancel suggestions") { task?.cancel(); busy = false }
-                } else { Button("Suggest tags", systemImage: "sparkles", action: suggest) }
-                ForEach(suggestions, id: \.self) { tag in
-                    Button("Add “\(tag)”", systemImage: "plus.circle") { add(tag) }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden).background(SupperStyle.canvas)
-        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .onDisappear { task?.cancel() }.supperError($error, title: "Tag suggestions")
-    }
-    private func addTypedTag() {
-        let tag = RecipeTagNames.clean(newTag)
-        guard !tag.isEmpty else { return }
-        add(tag); newTag = ""
-    }
-    private func add(_ tag: String) {
-        tags = RecipeTagNames.normalized(tags + [tag])
-        suggestions.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
-    }
-    private func suggest() {
-        task?.cancel(); busy = true
-        task = Task {
-            defer { busy = false }
-            do {
-                var current = draft; current.tags = tags
-                let values = try await OnDeviceRecipeAssistant().suggestTags(for: current)
-                try Task.checkCancellation()
-                suggestions = RecipeTagNames.normalized(values).filter { candidate in !tags.contains { $0.caseInsensitiveCompare(candidate) == .orderedSame } }
-                if suggestions.isEmpty { error = "No additional tags suggested. You can add your own tag above." }
-            } catch { if !(error is CancellationError) { self.error = "\(error.localizedDescription) You can still add tags manually." } }
         }
     }
 }

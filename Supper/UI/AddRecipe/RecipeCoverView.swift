@@ -78,7 +78,7 @@ struct RecipeCoverView: View {
                         }
                     }
                 }
-            }.scrollContentBackground(.hidden).background(SupperStyle.canvas)
+            }
                 .navigationTitle("Recipe cover").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

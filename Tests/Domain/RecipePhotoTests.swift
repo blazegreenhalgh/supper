@@ -5,6 +5,17 @@ import Testing
 struct RecipePhotoTests {
     private let page = URL(string: "https://recipes.example/food/naan")!
 
+    @Test func recipeNotesHideOnlyStandaloneGeneratedPhotoCredits() throws {
+        let reference = Data([1])
+        let photo = RecipePhotoProposal(image: Data([2]), previousImage: reference, originalPhoto: reference, kind: .enhanced)
+        let credit = try photo.applying(to: RecipeDraft(imageData: reference)).notes
+        #expect(!credit.isEmpty)
+        #expect(RecipePhotoProposal.cookingNotes(credit).isEmpty)
+        let note = "Serve warm.\n\nCover photo: some photographer"
+        #expect(RecipePhotoProposal.cookingNotes(note + "\n\n" + credit) == note)
+        #expect(RecipePhotoProposal.cookingNotes(credit + " My own note.") == credit + " My own note.")
+    }
+
     @MainActor @Test func editorialPhotoFollowsOnlyItsSavedSourceAndHousehold() async throws {
         let jobs = EditorialPhotos()
         let job = EditorialPhoto()
@@ -84,14 +95,12 @@ struct RecipePhotoTests {
         latest.notes = "Toast the rice"
         latest.imageData = Data([4])
         latest.ingredients = [Ingredient(name: "Chicken")]
-        latest.reactions = [RecipeReaction(personID: "Other", emoji: "😍")]
         let merged = try draft.merging(changesFrom: base, into: latest)
         #expect(merged.title == "Chicken rice")
         #expect(merged.collectionIDs == [second, local, RecipeCollection.exploreID])
         #expect(merged.notes == latest.notes)
         #expect(merged.ingredients == latest.ingredients)
         #expect(merged.imageData == latest.imageData)
-        #expect(merged.reactions == latest.reactions)
         #expect(merged.createdAt == latest.createdAt)
     }
 

@@ -55,7 +55,6 @@ struct IngredientFormattingView: View {
                             }
                         }
                     }
-                    .scrollContentBackground(.hidden)
                 } else if let error {
                     ContentUnavailableView("Couldn't format ingredients", systemImage: "sparkles", description: Text(error))
                 } else {

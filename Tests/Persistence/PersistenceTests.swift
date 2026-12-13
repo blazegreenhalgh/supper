@@ -22,19 +22,18 @@ import Testing
         let household = try #require(store.activeHouseholdID)
         let source = Data([1, 2])
         let cover = Data([3, 4])
-        let recipe = Recipe(title: "Sunday pasta", imageData: source)
+        let recipe = Recipe(title: "Sunday pasta", imageData: source, tags: ["Sunday"])
         try store.addRecipe(recipe)
         let proposal = RecipePhotoProposal(image: cover, previousImage: source, originalPhoto: source, kind: .enhanced)
         var edited = recipe
         edited.notes = "Use fresh herbs"
         try store.updateRecipe(edited)
         try store.setExplore(true, recipeID: recipe.id)
-        try store.setReaction("❤️", for: recipe)
         #expect(throws: SupperError.self) { try store.acceptCover(proposal, recipeID: recipe.id, householdID: UUID()) }
         try store.acceptCover(proposal, recipeID: recipe.id, householdID: household)
         #expect(throws: SupperError.self) { try store.acceptCover(proposal, recipeID: recipe.id, householdID: household) }
         let original = try #require(store.recipes.first)
-        let imported = RecipeDraft(title: "Pasta", imageData: Data([5]), notes: "From the book",
+        let imported = RecipeDraft(title: "Pasta", imageData: Data([5]), tags: ["sunday", "Quick"], notes: "From the book",
                                    ingredients: [Ingredient(name: "Basil")], steps: [RecipeStep(text: "Toss")])
         let draft = RecipeDraft(recipe: original).importingDetails(from: imported)
         try store.saveDraft(draft, original: original, householdID: household)
@@ -43,11 +42,11 @@ import Testing
         let saved = try #require(store.recipes.first)
         #expect(saved.title == recipe.title)
         #expect(saved.imageData == cover)
+        #expect(saved.tags == ["Sunday", "Quick"])
         #expect(saved.notes.contains("Use fresh herbs"))
         #expect(saved.notes.contains("Cover generated"))
         #expect(saved.notes.contains("From the book"))
         #expect(saved.isInExplore)
-        #expect(saved.reactions.first?.emoji == "❤️")
         #expect(saved.ingredients.first?.name == "Basil")
         #expect(saved.steps.first?.text == "Toss")
     }
@@ -79,7 +78,6 @@ import Testing
         let soup = Recipe(title: "Soup", tags: ["Easy", "Dinner"], ingredients: [Ingredient(name: "Carrot", quantity: "2")], collectionIDs: [collection.id])
         let pasta = Recipe(title: "Pasta", tags: ["easy", "Quick"])
         try store.addRecipe(soup); try store.addRecipe(pasta)
-        try store.setReaction("❤️", for: soup)
         try store.saveTag("Comfort")
         try store.saveTag("Sweet, salty")
         try store.saveTag("Easy")
@@ -99,7 +97,6 @@ import Testing
         #expect(saved.tags == ["Dinner"])
         #expect(saved.ingredients == soup.ingredients)
         #expect(saved.collectionIDs == soup.collectionIDs)
-        #expect(saved.reactions.count == 1)
         try store.deleteTag("dinner")
         try store.deleteTag("Comfort")
         try store.refresh()
@@ -107,6 +104,23 @@ import Testing
         #expect(store.recipes.first { $0.id == pasta.id }?.tags == ["Quick"])
         #expect(store.tags == ["Quick", "Sweet, salty"])
         #expect(throws: (any Error).self) { try store.saveTag("  ") }
+    }
+
+    @Test func tagEditorAppliesOnlyExplicitMembershipChanges() async throws {
+        let store = try await makeStore()
+        let soup = Recipe(title: "Soup", tags: ["Hot", "Dinner"])
+        let salad = Recipe(title: "Salad", tags: ["Quick"])
+        let toast = Recipe(title: "Toast", tags: ["Hot"])
+        try store.addRecipe(soup)
+        try store.addRecipe(salad)
+        try store.addRecipe(toast)
+        try store.saveTag("Warm", replacing: "Hot", adding: [salad.id], removing: [soup.id])
+        #expect(store.recipes.first { $0.id == soup.id }?.tags == ["Dinner"])
+        #expect(store.recipes.first { $0.id == salad.id }?.tags == ["Quick", "Warm"])
+        #expect(store.recipes.first { $0.id == toast.id }?.tags == ["Warm"])
+        #expect(!store.tags.contains("Hot"))
+        try store.saveTag("Lunch", adding: [soup.id])
+        #expect(store.recipes.first { $0.id == soup.id }?.tags == ["Dinner", "Lunch"])
     }
 
     @Test func clearAllGroceriesRemovesCheckedAndUncheckedWithoutRevivingRetries() async throws {
@@ -128,17 +142,16 @@ import Testing
         #expect(store.recipes.map(\.id) == [recipe.id])
     }
 
-    @Test func editingUpdatesExistingObjectsAndPreservesReactions() async throws {
+    @Test func editingUpdatesExistingObjects() async throws {
         let store = try await makeStore()
         let original = Recipe(title: "Soup", servings: 4, ingredients: [Ingredient(name: "carrot", quantity: "2")], steps: [RecipeStep(text: "Chop")])
-        try store.addRecipe(original); try store.setReaction("❤️", for: original)
+        try store.addRecipe(original)
         let context = store.persistence.container.viewContext
         let ingredientRequest = NSFetchRequest<IngredientMO>(entityName: "Ingredient")
         let originalObjectID = try #require(context.fetch(ingredientRequest).first).objectID
         var draft = RecipeDraft(recipe: original); draft.title = "Carrot soup"; draft.ingredients[0].quantity = "3"
         try store.updateRecipe(draft.applying(to: original))
         #expect(store.recipes.count == 1); #expect(store.recipes[0].id == original.id)
-        #expect(store.recipes[0].reactions.count == 1)
         #expect(try context.fetch(ingredientRequest).first?.objectID == originalObjectID)
         draft.title = ""; #expect(throws: (any Error).self) { try store.updateRecipe(draft.applying(to: original)) }
         #expect(store.recipes[0].title == "Carrot soup"); #expect(draft.ingredients[0].quantity == "3")
@@ -180,6 +193,46 @@ import Testing
         try store.addIngredientsToGroceryList(from: a, ingredients: [ingredient], operationID: UUID())
         #expect(store.groceryItems.count == 1)
     }
+    @Test func draftCollectionsSaveAtomicallyAndOnlyWhenSelected() async throws {
+        let store = try await makeStore()
+        let household = try #require(store.activeHouseholdID)
+        let first = store.newCollection(named: "Weeknights")
+        let second = store.newCollection(named: "Lunch")
+        let recipe = Recipe(title: "Salad", tags: ["Quick"], collectionIDs: [first.id])
+        try store.addRecipe(recipe, newCollections: [first, second])
+        #expect(store.userCollections.map(\.id) == [first.id])
+        #expect(store.recipes.first?.collectionIDs == [first.id])
+        let duplicate = store.newCollection(named: " weekNIGHTS ")
+        var draft = RecipeDraft(recipe: recipe)
+        draft.collectionIDs = [second.id, duplicate.id]
+        #expect(throws: SupperError.self) {
+            try store.saveDraft(draft, original: recipe, householdID: household, newCollections: [second, duplicate])
+        }
+        #expect(store.userCollections.map(\.id) == [first.id])
+        #expect(store.recipes.first?.collectionIDs == [first.id])
+        draft.collectionIDs = [second.id]
+        try store.saveDraft(draft, original: recipe, householdID: household, newCollections: [second])
+        #expect(store.recipes.first?.collectionIDs == [second.id])
+        #expect(store.recipes.first?.tags == ["Quick"])
+    }
+
+    @Test func changingCollectionRecipesPreservesOtherMemberships() async throws {
+        let store = try await makeStore()
+        let original = store.newCollection(named: "Dinner")
+        try store.saveCollection(original)
+        let one = Recipe(title: "Chicken", collectionIDs: [original.id, RecipeCollection.exploreID])
+        let two = Recipe(title: "Rice", collectionIDs: [original.id])
+        try store.addRecipe(one)
+        try store.addRecipe(two)
+        var collection = store.newCollection(named: "Weekend")
+        try store.saveCollection(collection, adding: [one.id])
+        #expect(store.recipes.first { $0.id == one.id }?.collectionIDs == [original.id, RecipeCollection.exploreID, collection.id])
+        collection.name = "Weekend meals"
+        try store.saveCollection(collection, adding: [two.id], removing: [one.id])
+        #expect(store.recipes.first { $0.id == one.id }?.collectionIDs == one.collectionIDs)
+        #expect(store.recipes.first { $0.id == two.id }?.collectionIDs == [original.id, collection.id])
+    }
+
     @Test func collectionMembershipAndDeletionKeepRecipes() async throws {
         let store = try await makeStore(); let a = RecipeCollection(name: "A", isOnHome: true), b = RecipeCollection(name: "B")
         try store.saveCollection(a); try store.saveCollection(b)
@@ -239,7 +292,6 @@ import Testing
         try store.addRecipe(regular)
         try store.saveToExplore(idea)
         try store.saveToExplore(idea) // Repeated keep must not make another recipe or collection.
-        try store.setReaction("❤️", for: idea)
         let before = try #require(store.recipes.first { $0.id == idea.id })
         #expect(before.isInExplore)
         #expect(store.recipes.first { $0.id == regular.id } == regular)
@@ -270,7 +322,7 @@ import Testing
         try store.saveToExplore(idea)
         let context = store.persistence.container.viewContext
         let object = try #require(context.fetch(NSFetchRequest<RecipeMO>(entityName: "Recipe")).first)
-        #expect(RecipeStore.domainRecipe(object, members: [], collections: []).isInExplore)
+        #expect(RecipeStore.domainRecipe(object, collections: []).isInExplore)
         // A missing collection record must not change the recipe's destination.
         for collection in try context.fetch(NSFetchRequest<RecipeCollectionMO>(entityName: "RecipeCollection")) {
             context.delete(collection)
@@ -307,15 +359,19 @@ import Testing
         #expect(throws: (any Error).self) { try store.setMemberships([UUID()], recipeID: recipe.id) }
         #expect(store.recipes[0].collectionIDs == [b.id, c.id])
     }
-    @Test func reactionsNeverOverwriteAnotherMember() async throws {
+    @Test func editingPreservesLegacyRowsWithoutExposingThem() async throws {
         let store = try await makeStore(); let recipe = Recipe(title: "Soup"); try store.addRecipe(recipe)
         let context = store.persistence.container.viewContext
         let object = try #require(context.fetch(NSFetchRequest<RecipeMO>(entityName: "Recipe")).first)
         let other = ReactionMO(entity: NSEntityDescription.entity(forEntityName: "Reaction", in: context)!, insertInto: context); other.id = UUID(); other.personID = "another-person"; other.emoji = "❤️"; other.recipe = object
         try context.save()
-        try store.setReaction("❤️", for: recipe); #expect(store.recipes[0].reactions.count == 2)
-        try store.setReaction("👍", for: recipe); #expect(store.recipes[0].reactions.contains { $0.personID == "another-person" && $0.emoji == "❤️" })
-        try store.setReaction(nil, for: recipe); #expect(store.recipes[0].reactions.count == 1)
+        var edited = recipe
+        edited.title = "New soup"
+        try store.updateRecipe(edited)
+        let legacy = try #require(context.fetch(NSFetchRequest<ReactionMO>(entityName: "Reaction")).first)
+        #expect(legacy.recipe?.id == recipe.id)
+        #expect(legacy.personID == "another-person")
+        #expect(legacy.emoji == "❤️")
     }
     @Test func householdQueriesAndNewObjectsStayScoped() async throws {
         let store = try await makeStore(); let first = try #require(store.activeHouseholdID)
@@ -343,7 +399,7 @@ import Testing
     @Test func deletingLibraryCascadesOnlyItsGraphAndPreservesSelection() async throws {
         let store = try await makeStore(); let first = try #require(store.activeHouseholdID)
         let recipe = Recipe(title: "Remove me", ingredients: [Ingredient(name: "carrot")], steps: [RecipeStep(text: "Chop")])
-        try store.addRecipe(recipe); try store.setReaction("❤️", for: recipe)
+        try store.addRecipe(recipe)
         try store.saveCollection(RecipeCollection(name: "Remove collection"))
         try store.addGroceryItem(name: "Remove groceries")
         let second = try addLibrary(to: store)
@@ -587,7 +643,9 @@ import Testing
         let migrated = try #require(store.recipes.first)
         #expect(migrated.id == recipeID); #expect(migrated.imageData == Data([1,2,3]))
         #expect(migrated.ingredients[0].id == ingredientID); #expect(migrated.ingredients[0].name == "cumin")
-        #expect(migrated.ingredients[0].quantity == "1"); #expect(migrated.reactions[0].personID == "me")
+        #expect(migrated.ingredients[0].quantity == "1")
+        let legacyRows = try stack.container.viewContext.fetch(NSFetchRequest<ReactionMO>(entityName: "Reaction"))
+        #expect(legacyRows.first?.personID == "me")
         #expect(store.activeHouseholdID == libraryID)
     }
 }

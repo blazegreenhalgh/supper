@@ -21,13 +21,18 @@ final class RecipeStore: ObservableObject {
     @Published private(set) var recipes: [Recipe] = []
     @Published private(set) var groceryItems: [GroceryItem] = []
     @Published private(set) var collections: [RecipeCollection] = []
+    var userCollections: [RecipeCollection] { collections.filter { $0.id != RecipeCollection.exploreID } }
+    func newCollection(named name: String) -> RecipeCollection {
+        let last = collectionSections.lazy.map(\.order).filter { $0 < Int.max }.max() ?? -1
+        return RecipeCollection(name: name, isOnHome: true, order: last + 1)
+    }
     @Published private(set) var tags: [String] = []
     // Catalog entries use an existing synced record type, with an order reserved
     // outside the nonnegative collection order. No CloudKit schema rollout is needed.
     private static let tagCatalogOrder = Int.min
     @Published private(set) var allRecipesSection = RecipeCollection(id: RecipeCollection.allRecipesID, name: "All recipes", isOnHome: true, order: Int.max)
     var collectionSections: [RecipeCollection] {
-        (collections.filter { $0.id != RecipeCollection.exploreID } + [allRecipesSection]).sorted {
+        (userCollections + [allRecipesSection]).sorted {
             $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order
         }
     }
@@ -123,10 +128,11 @@ final class RecipeStore: ObservableObject {
         if let store = root.objectID.persistentStore ?? persistence.privateStore { context.assign(object, to: store) }
     }
 
-    func addRecipe(_ recipe: Recipe) throws {
+    func addRecipe(_ recipe: Recipe, newCollections: [RecipeCollection] = []) throws {
         try validate(recipe)
         try mutate { context, root in
             if try fetchRecipeObject(recipe.id, context: context) != nil { return }
+            try createCollections(newCollections, for: recipe, context: context, root: root)
             let object = RecipeMO(entity: NSEntityDescription.entity(forEntityName: "Recipe", in: context)!, insertInto: context); assign(object, root: root, context: context)
             object.library = root; apply(recipe, to: object, context: context, root: root)
         }
@@ -158,7 +164,7 @@ final class RecipeStore: ObservableObject {
         }
     }
     /// Commit only the cover and its provenance. Another household member
-    /// can edit the method, reactions or notes while generation is in flight.
+    /// can edit the method or notes while generation is in flight.
     func acceptCover(_ proposal: RecipePhotoProposal, recipeID: UUID, householdID: UUID) throws {
         try mutate { context, root in
             guard root.id == householdID, let record = try fetchRecipeObject(recipeID, context: context) else {
@@ -173,14 +179,15 @@ final class RecipeStore: ObservableObject {
 
     /// Read inside the write operation so an incoming change that hasn't
     /// reached the published array yet also participates in conflict checks.
-    func saveDraft(_ draft: RecipeDraft, original: Recipe, householdID: UUID) throws {
+    func saveDraft(_ draft: RecipeDraft, original: Recipe, householdID: UUID, newCollections: [RecipeCollection] = []) throws {
         try mutate { context, root in
             guard root.id == householdID, let record = try fetchRecipeObject(original.id, context: context) else {
                 throw SupperError.invalid("The original recipe is unavailable. Your draft is still here.")
             }
-            let latest = Self.domainRecipe(record, members: members, collections: collections)
+            let latest = Self.domainRecipe(record, collections: collections)
             let merged = try draft.merging(changesFrom: original, into: latest)
             try validate(merged)
+            try createCollections(newCollections, for: merged, context: context, root: root)
             if merged != latest { apply(merged, to: record, context: context, root: root) }
         }
     }
@@ -243,7 +250,8 @@ final class RecipeStore: ObservableObject {
         }
     }
 
-    func saveTag(_ name: String, replacing original: String? = nil) throws {
+    func saveTag(_ name: String, replacing original: String? = nil,
+                 adding: Set<UUID> = [], removing: Set<UUID> = []) throws {
         let name = RecipeTagNames.clean(name)
         guard !name.isEmpty else { throw SupperError.invalid("Give the tag a name.") }
         try mutate { context, root in
@@ -257,14 +265,16 @@ final class RecipeStore: ObservableObject {
             entry.id = entry.id ?? UUID(); entry.name = name; entry.library = root
             entry.order = NSNumber(value: Self.tagCatalogOrder); entry.isOnHome = false; entry.removed = false
             for duplicate in matching + old where duplicate != entry { duplicate.removed = true }
-            if let original {
-                for recipe in root.recipes?.allObjects as? [RecipeMO] ?? [] {
-                    let tags = Self.decodeStrings(recipe.tagsJSON)
-                    guard tags.contains(where: { $0.caseInsensitiveCompare(original) == .orderedSame }) else { continue }
-                    recipe.tagsJSON = Self.encodeStrings(RecipeTagNames.normalized(tags.map {
-                        $0.caseInsensitiveCompare(original) == .orderedSame ? name : $0
-                    }))
+            for recipe in root.recipes?.allObjects as? [RecipeMO] ?? [] {
+                guard let id = recipe.id else { continue }
+                let current = Self.decodeStrings(recipe.tagsJSON)
+                var tags = current
+                if let original {
+                    if removing.contains(id) { tags.removeAll { $0.caseInsensitiveCompare(original) == .orderedSame } }
+                    else { tags = tags.map { $0.caseInsensitiveCompare(original) == .orderedSame ? name : $0 } }
                 }
+                if adding.contains(id) { tags.append(name) }
+                if tags != current { recipe.tagsJSON = Self.encodeStrings(RecipeTagNames.normalized(tags)) }
             }
         }
     }
@@ -294,49 +304,64 @@ final class RecipeStore: ObservableObject {
         }
     }
 
-    func setReaction(_ emoji: String?, for recipe: Recipe) throws {
-        try mutate { context, root in
-            guard let object = try fetchRecipeObject(recipe.id, context: context) else { throw SupperError.invalid("Recipe no longer available.") }
-            let reactions = object.reactions?.allObjects.compactMap { $0 as? ReactionMO } ?? []
-            let own = reactions.filter { ReactionIdentity.canonical($0.personID ?? "", members: members) == currentMemberID }
-                .sorted { ($0.id?.uuidString ?? "") < ($1.id?.uuidString ?? "") }
-            let reaction = own.first ?? ReactionMO(entity: NSEntityDescription.entity(forEntityName: "Reaction", in: context)!, insertInto: context)
-            if reaction.isInserted { assign(reaction, root: root, context: context) }
-            reaction.id = reaction.id ?? UUID(); reaction.personID = currentMemberID
-            reaction.emoji = emoji ?? ""; reaction.updatedAt = Date(); reaction.recipe = object
-            // Keep an empty latest reaction as a removal tombstone across sync races.
-            for duplicate in own.dropFirst() { context.delete(duplicate) }
-        }
-    }
-    func memberName(_ id: String) -> String {
-        guard id != "me", !id.isEmpty else { return "Previous member" }
-        let canonical = ReactionIdentity.canonical(id, members: members)
-        return members.first { $0.id == canonical }?.name ?? "Household member"
-    }
     func renameMember(_ name: String) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw SupperError.invalid("Enter your display name.") }
         try mutate { _, root in
             let objects = root.members?.allObjects.compactMap { $0 as? HouseholdMemberMO } ?? []
-            for member in objects where ReactionIdentity.canonical(member.id ?? "", members: members) == currentMemberID {
+            for member in objects where HouseholdMemberIdentity.canonical(member.id ?? "", members: members) == currentMemberID {
                 member.name = name; member.updatedAt = Date()
             }
         }
         identity.name = name
     }
 
-    func saveCollection(_ collection: RecipeCollection) throws {
-        guard collection.id != RecipeCollection.allRecipesID else { throw SupperError.invalid("All recipes is a built-in section.") }
-        guard collection.id != RecipeCollection.exploreID else { throw SupperError.invalid("Explore is a built-in collection.") }
-        guard !collection.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SupperError.invalid("Give the collection a name.") }
-        try mutate { context, root in
-            let existing = (root.collections?.allObjects as? [RecipeCollectionMO] ?? []).first { $0.id == collection.id }
-            let object = existing ?? RecipeCollectionMO(entity: NSEntityDescription.entity(forEntityName: "RecipeCollection", in: context)!, insertInto: context)
-            if object.isInserted { assign(object, root: root, context: context) }
-            object.id = collection.id; object.name = collection.name; object.isOnHome = NSNumber(value: collection.isOnHome)
-            object.order = NSNumber(value: collection.order); object.removed = false; object.library = root
+    /// The recipe and any collections created while editing it share a transaction.
+    private func createCollections(_ pending: [RecipeCollection], for recipe: Recipe,
+                                   context: NSManagedObjectContext, root: SupperLibraryMO) throws {
+        for collection in pending where recipe.collectionIDs.contains(collection.id) {
+            try writeCollection(collection, context: context, root: root)
         }
     }
+
+    /// Apply only explicit changes to this collection. Keep other memberships,
+    /// including edits made by another household member while the sheet was open.
+    func saveCollection(_ collection: RecipeCollection, adding: Set<UUID> = [], removing: Set<UUID> = []) throws {
+        try mutate { context, root in
+            try writeCollection(collection, context: context, root: root)
+            guard !adding.isEmpty || !removing.isEmpty else { return }
+            for recipe in root.recipes?.allObjects as? [RecipeMO] ?? [] {
+                guard let id = recipe.id, adding.contains(id) || removing.contains(id) else { continue }
+                var ids = Set(Self.decodeUUIDs(recipe.collectionIDsJSON))
+                if adding.contains(id) { ids.insert(collection.id) } else { ids.remove(collection.id) }
+                recipe.collectionIDsJSON = Self.encodeUUIDs(Array(ids))
+            }
+        }
+    }
+
+    private func writeCollection(_ collection: RecipeCollection, context: NSManagedObjectContext, root: SupperLibraryMO) throws {
+        guard collection.id != RecipeCollection.allRecipesID, collection.id != RecipeCollection.exploreID else {
+            throw SupperError.invalid("This is a built-in section.")
+        }
+        let name = collection.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw SupperError.invalid("Give the collection a name.") }
+        let records = root.collections?.allObjects as? [RecipeCollectionMO] ?? []
+        let existing = records.first { $0.id == collection.id }
+        guard existing?.removed?.boolValue != true else { throw SupperError.invalid("This collection was deleted.") }
+        if existing?.name != name, records.contains(where: {
+            $0.id != collection.id && $0.removed?.boolValue != true && $0.order?.intValue != Self.tagCatalogOrder
+                && $0.name?.caseInsensitiveCompare(name) == .orderedSame
+        }) { throw SupperError.invalid("A collection with this name already exists.") }
+        let object = existing ?? RecipeCollectionMO(entity: NSEntityDescription.entity(forEntityName: "RecipeCollection", in: context)!, insertInto: context)
+        if object.isInserted { assign(object, root: root, context: context) }
+        object.id = collection.id
+        object.name = name
+        object.isOnHome = NSNumber(value: collection.isOnHome)
+        object.order = NSNumber(value: collection.order)
+        object.removed = false
+        object.library = root
+    }
+
     func deleteCollection(_ id: UUID) throws {
         guard id != RecipeCollection.allRecipesID else { throw SupperError.invalid("All recipes cannot be deleted.") }
         guard id != RecipeCollection.exploreID else { throw SupperError.invalid("Explore cannot be deleted. Move its recipes to My Recipes instead.") }
@@ -486,7 +511,7 @@ final class RecipeStore: ObservableObject {
         }
         let memberObjects = root.members?.allObjects as? [HouseholdMemberMO] ?? []
         members = memberObjects.compactMap { object in object.id.map { HouseholdMember(id: $0, name: object.name ?? "Household member", accountID: object.accountID) } }
-        currentMemberID = ReactionIdentity.canonical(identity.id, members: members)
+        currentMemberID = HouseholdMemberIdentity.canonical(identity.id, members: members)
         let collectionObjects = root.collections?.allObjects as? [RecipeCollectionMO] ?? []
         let storedSections: [RecipeCollection] = collectionObjects.compactMap { object in
             guard object.removed?.boolValue != true, let id = object.id else { return nil }
@@ -500,7 +525,7 @@ final class RecipeStore: ObservableObject {
         collections = [RecipeCollection.explore] + storedSections.filter {
             $0.id != RecipeCollection.allRecipesID && $0.id != RecipeCollection.exploreID && $0.order != Self.tagCatalogOrder
         }
-        let updatedRecipes = (root.recipes?.allObjects as? [RecipeMO] ?? []).map { Self.domainRecipe($0, members: members, collections: collections) }.sorted { $0.createdAt > $1.createdAt }
+        let updatedRecipes = (root.recipes?.allObjects as? [RecipeMO] ?? []).map { Self.domainRecipe($0, collections: collections) }.sorted { $0.createdAt > $1.createdAt }
         if recipes != updatedRecipes { recipes = updatedRecipes }
         let declaredTags = storedSections.filter { $0.order == Self.tagCatalogOrder }.map(\.name)
         tags = RecipeTagNames.normalized(declaredTags + recipes.flatMap(\.tags)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -584,9 +609,8 @@ final class RecipeStore: ObservableObject {
             if child.isInserted { assign(child, root: root, context: context) }
             child.id = step.id; child.text = step.storedText; child.order = NSNumber(value: order); child.recipe = object
         }
-        // Reactions are a separate member-owned operation and are never rewritten by an editor.
     }
-    static func domainRecipe(_ object: RecipeMO, members: [HouseholdMember], collections: [RecipeCollection]) -> Recipe {
+    static func domainRecipe(_ object: RecipeMO, collections: [RecipeCollection]) -> Recipe {
         let ingredients = (object.ingredients?.allObjects as? [IngredientMO] ?? []).map { item -> Ingredient in
             var value = Ingredient(id: item.id ?? UUID(), name: item.name ?? "", quantity: item.quantity ?? "", unit: item.unit ?? "", order: item.order?.intValue ?? 0, group: item.groupName ?? "", categoryOverride: item.categoryOverride.flatMap(GroceryAisle.init(rawValue:)))
             if value.quantity.isEmpty && value.unit.isEmpty {
@@ -596,11 +620,9 @@ final class RecipeStore: ObservableObject {
             return value
         }.sorted { $0.order < $1.order }
         let steps = (object.steps?.allObjects as? [RecipeStepMO] ?? []).map { RecipeStep(id: $0.id ?? UUID(), storedText: $0.text ?? "", order: $0.order?.intValue ?? 0) }.sorted { $0.order < $1.order }
-        let reactions = (object.reactions?.allObjects as? [ReactionMO] ?? []).map { RecipeReaction(id: $0.id ?? UUID(), personID: $0.personID ?? "", emoji: $0.emoji ?? "", updatedAt: $0.updatedAt ?? .distantPast) }
         return Recipe(id: object.id ?? UUID(), title: object.title ?? "Untitled Recipe", imageData: object.imageData,
                       durationMinutes: object.durationMinutes?.intValue, servings: object.servings?.intValue, tags: decodeStrings(object.tagsJSON),
                       notes: object.notes ?? "", sourceURL: object.sourceURL.flatMap(URL.init(string:)), ingredients: ingredients, steps: steps,
-                      reactions: ReactionIdentity.deduplicated(reactions, members: members),
                       collectionIDs: Set(decodeUUIDs(object.collectionIDsJSON)).intersection(Set(collections.map(\.id)).union([RecipeCollection.exploreID])), createdAt: object.createdAt ?? .distantPast)
     }
     private static func domainGroceryItem(_ object: GroceryItemMO) -> GroceryItem {

@@ -14,7 +14,7 @@ SUITES = {
         "testDiscoveryEditsStayDraftUntilKeptAndGridSharesDecisions",
         "testDiscoverySwipeDiscardsAndKeeps",
         "testDiscoveryLoadingCanBeCancelledAndKeepsThePrompt",
-        "testRecipeCardPreviewActionsAndCollectionSubmenu",
+        "testRecipeCardPreviewActionsAndOrganization",
         "testLibraryDeletionRequiresConfirmationAndCloudCheckResponds",
     ],
     "chat": [
@@ -28,7 +28,7 @@ SUITES = {
         "testFormattingReviewCancelAndDraftOnlyApply",
         "testIngredientAndSectionDragsPersistOnSave",
         "testFocusedIngredientEditorAndFullScreenMethod",
-        "testEditorCancelKeepsRecipeAndSingleReactionControl",
+        "testEditorCancelKeepsRecipeAndNoReactions",
         "testRecipeDragMovesBetweenHomeCollections",
     ],
     "library": [
@@ -39,6 +39,7 @@ SUITES = {
         "testNativeBackAndInteractiveTransitionsPreserveSearch",
         "testOpenAIKeyCanBeSavedReplacedAndRemovedWithoutSendingRequests",
         "testHomepageActionsAndActiveFilters",
+        "testOrganizeNewRecipeWithoutDetailsAndToggleDisclosure",
         "testGroceriesCanClearCheckedAndUncheckedItems",
     ],
 }

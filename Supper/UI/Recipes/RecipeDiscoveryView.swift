@@ -191,7 +191,7 @@ struct RecipeDiscoveryView: View {
             .padding(.horizontal, 24).padding(.bottom, 24)
             .frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
-        .background { DiscoveryAtmosphere() }
+        .background(SupperStyle.canvas)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("discoveryRequest")
         .safeAreaInset(edge: .bottom) {
@@ -241,7 +241,7 @@ struct RecipeDiscoveryView: View {
             }
             .padding(28).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
-        .background { DiscoveryAtmosphere() }
+        .background(SupperStyle.canvas)
     }
 
     private var results: some View {
@@ -475,7 +475,7 @@ private struct DiscoveryFoodScene: View {
                             .resizable().scaledToFill()
                             .frame(width: size, height: size).clipShape(.circle)
                             .overlay { Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1) }
-                            .shadow(color: Color(red: 0.24, green: 0.18, blue: 0.08).opacity(0.18), radius: 18, y: 12)
+                            .shadow(color: Color.black.opacity(0.12), radius: 18, y: 12)
                             .rotationEffect(.degrees(Double(index - 1) * 9 + motion * 2))
                             .offset(x: CGFloat(index - 1) * width * 0.31,
                                     y: CGFloat(index == 1 ? 16 : -20) + CGFloat(motion) * (searching ? 12 : 7))
@@ -486,26 +486,5 @@ private struct DiscoveryFoodScene: View {
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-private struct DiscoveryAtmosphere: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .top) {
-                SupperStyle.canvas
-                if !reduceTransparency {
-                    Ellipse().fill(Color(red: 0.80, green: 0.52, blue: 0.20).opacity(colorScheme == .dark ? 0.19 : 0.16))
-                        .frame(width: geometry.size.width * 0.95, height: 310)
-                        .blur(radius: 65).offset(x: -70, y: -60)
-                    Ellipse().fill(Color(red: 0.43, green: 0.51, blue: 0.25).opacity(colorScheme == .dark ? 0.17 : 0.12))
-                        .frame(width: geometry.size.width * 0.7, height: 240)
-                        .blur(radius: 60).offset(x: 120, y: 170)
-                }
-            }
-        }
-        .clipped().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }

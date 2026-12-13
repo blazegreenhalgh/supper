@@ -17,19 +17,13 @@ public struct RecipeFilter: Equatable, Sendable {
     public var maximumMinutes: Int?
     public var tags: Set<String> = []
     public var collectionIDs: Set<UUID> = []
-    public var reaction: ReactionFilter = .any
-    public enum ReactionFilter: String, CaseIterable, Sendable {
-        case any = "Any reaction", mine = "I reacted", household = "Household favourites"
-    }
     public init() {}
     public var isActive: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFilters }
-    public var hasFilters: Bool { maximumMinutes != nil || !tags.isEmpty || !collectionIDs.isEmpty || reaction != .any }
-    public func matches(_ recipe: Recipe, collections: [RecipeCollection], memberID: String, members: [HouseholdMember] = []) -> Bool {
+    public var hasFilters: Bool { maximumMinutes != nil || !tags.isEmpty || !collectionIDs.isEmpty }
+    public func matches(_ recipe: Recipe, collections: [RecipeCollection]) -> Bool {
         if let maximumMinutes, !(recipe.durationMinutes.map { $0 <= maximumMinutes } ?? false) { return false }
         if !tags.allSatisfy({ tag in recipe.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }) { return false }
         if !collectionIDs.isSubset(of: recipe.collectionIDs) { return false }
-        if reaction == .mine && !recipe.reactions.contains(where: { ReactionIdentity.canonical($0.personID, members: members) == ReactionIdentity.canonical(memberID, members: members) }) { return false }
-        if reaction == .household && !recipe.reactions.contains(where: { ["❤️", "😍", "👍"].contains($0.emoji) }) { return false }
         guard !query.isEmpty else { return true }
         let names = collections.filter { recipe.collectionIDs.contains($0.id) }.map(\.name)
         let haystack = ([recipe.title, recipe.notes] + recipe.tags + recipe.ingredients.map(\.name) + names).joined(separator: " ")

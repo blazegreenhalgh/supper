@@ -4,7 +4,6 @@ struct EditorialPhotoControls: View {
     let job: EditorialPhoto
     let source: Data
     var saved = false
-    var onStart: (() -> Void)? = nil
     let apply: (RecipePhotoProposal) throws -> Void
     @ObservedObject private var settings = OpenAISettings.shared
     @State private var reviewing: RecipePhotoProposal?
@@ -14,7 +13,8 @@ struct EditorialPhotoControls: View {
         VStack(alignment: .leading, spacing: 10) {
             switch job.phase {
             case .idle:
-                if settings.isConfigured || EditorialPhotoFixture.enabled {
+                if saved { EmptyView() }
+                else if settings.isConfigured || EditorialPhotoFixture.enabled {
                     Button(action: create) {
                         VStack(alignment: .leading, spacing: 6) {
                             Label("Create Editorial Photo", systemImage: "sparkles")
@@ -95,6 +95,5 @@ struct EditorialPhotoControls: View {
 
     private func create() {
         job.start(source: source) { try await RecipePhotoService.editorialCover(from: $0) }
-        onStart?()
     }
 }

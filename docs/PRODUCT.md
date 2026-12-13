@@ -18,12 +18,11 @@ Supper solves the “what do we cook?” problem by keeping a beautiful shared l
 - Image-first cards and large recipe hero imagery.
 - System materials / blur transitions between imagery and content.
 - Duration.
-- Tags.
+- A shared organizer for tags and collections, available before expanding Recipe Details.
 - Ingredients and method.
 - Quick Add requiring only title; image is strongly encouraged but not mandatory.
 - URL import.
 - AI-assisted import/capture later, especially screenshots, cookbook photos and unstructured text.
-- Individual reactions per household member.
 - Shared recipes and grocery list via CloudKit.
 - Grocery items can be selected from a recipe before adding.
 - Offline-first local persistence with CloudKit used for sync.
@@ -46,7 +45,7 @@ Supper solves the “what do we cook?” problem by keeping a beautiful shared l
 3. URL import hardening.
 4. Grocery ingredient combining.
 5. CloudKit sharing invitation/acceptance UI.
-6. Resolve household member identity for reactions.
+6. Resolve household member aliases across devices.
 7. Apple Foundation Models fallback for unstructured recipe extraction.
 8. Screenshot/cookbook-photo extraction.
-9. Smart “pick something” suggestions using duration/tags/reactions without meal-history data.
+9. Smart “pick something” suggestions using duration, tags and collections without meal-history data.
