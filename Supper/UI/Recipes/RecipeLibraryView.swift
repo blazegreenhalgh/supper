@@ -9,6 +9,8 @@ struct RecipeLibraryView: View {
     @EnvironmentObject private var store: RecipeStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(EditorialPhotos.self) private var editorialPhotos
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Binding var filter: RecipeFilter
     var isSearch = false
     var isExplore = false
@@ -26,7 +28,7 @@ struct RecipeLibraryView: View {
     @State private var deletingRecipe: Recipe?
     @State private var dropTarget: UUID?
     @StateObject private var discovery = RecipeDiscoveryModel()
-    private var columnCount: Int { dynamicTypeSize.isAccessibilitySize ? 1 : 2 }
+    private var columnCount: Int { dynamicTypeSize.isAccessibilitySize ? 1 : (sizeClass == .regular ? 3 : 2) }
     private var columns: [GridItem] { Array(repeating: GridItem(.flexible(minimum: 0), spacing: 16, alignment: .top), count: columnCount) }
     private var scope: RecipeBrowseScope { isSearch ? .all : (isExplore ? .explore : .recipes) }
     private var scopedRecipes: [Recipe] { store.recipes.filter { scope.includes($0) } }
@@ -35,54 +37,48 @@ struct RecipeLibraryView: View {
     private var libraryContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                VStack(spacing: 14) {
-                    if !isSearch {
-                        Button { showingDiscovery = true } label: {
-                            Label("What are you craving?", systemImage: "sparkles").frame(maxWidth: .infinity)
-                        }.supperGlassButton().controlSize(.large).padding(.horizontal, 20)
-                            .accessibilityIdentifier("openRecipeDiscovery")
+                if isExplore {
+                    Button { showingDiscovery = true } label: {
+                        Label("Find New Recipes", systemImage: "sparkles").frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.bordered).controlSize(.large).padding(.horizontal, 20)
+                    .accessibilityIdentifier("openRecipeDiscovery")
+                }
+                if !scopedRecipes.isEmpty || filter.hasFilters {
                     RecipeFilterChips(filter: $filter, scope: scope)
                 }
-                if isExplore && !scopedRecipes.isEmpty && !filter.isActive {
-                    Text("Saved for another day. Move the keepers to My Recipes.")
-                        .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20)
-                }
-                if isSearch && !filter.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if isSearch && filter.query.split(whereSeparator: \.isWhitespace).count > 1 {
                     Button("Interpret this search", systemImage: "sparkle.magnifyingglass") { showingSearchAssistant = true }
                         .font(.subheadline).padding(.horizontal, 20)
-                }
-                if isSearch && !filter.isActive {
-                    Text("Search My Recipes and Explore by title, ingredients, tags, notes or collections. You can also describe what you want, such as easy chicken under 30 minutes.")
-                        .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20)
                 }
                 if filteredRecipes.isEmpty {
                     ContentUnavailableView {
                         Label(filter.isActive ? "No matching recipes" : (isExplore ? "Something new for supper" : "No recipes yet"), systemImage: isExplore ? "safari" : "fork.knife")
                     } description: {
-                        Text(filter.isActive ? "Try another search or clear the filters." : (isExplore ? "Keep recipes from What are you craving?, or add a recipe you'd like to try. They'll be waiting here." : "Save your go-to recipes here. Ideas for another day live in Explore."))
+                        Text(filter.isActive ? "Try another search or clear the filters." : (isExplore ? "Save recipes you want to try here." : "Start with a photo and a name. You can add the recipe later."))
                     } actions: {
-                        if filter.isActive { Button("Clear filters") { filter = RecipeFilter() } }
-                        else if isExplore { Button("Add a recipe to try", systemImage: "plus") { showingAddRecipe = true }.supperGlassButton() }
-                        else { Button("Add recipe") { showingAddRecipe = true }.supperGlassButton(prominent: true) }
+                        if filter.isActive { Button(filter.query.isEmpty ? "Clear filters" : "Clear search") { filter = RecipeFilter() } }
+                        else if isExplore { Button("Add a recipe to try", systemImage: "plus") { showingAddRecipe = true } }
+                        else { Button("Add recipe") { showingAddRecipe = true }.buttonStyle(.borderedProminent) }
                     }
-                } else {
-                    if !filter.isActive && !isSearch && !isExplore {
-                        ForEach(store.collectionSections.filter(\.isOnHome)) { collection in
-                            if collection.id == RecipeCollection.allRecipesID { allRecipesGrid }
-                            else { collectionCarousel(collection) }
-                        }
-                    } else { allRecipesGrid }
-                }
+                } else if !filter.isActive && !isSearch && !isExplore {
+                    ForEach(store.collectionSections.filter(\.isOnHome)) { collection in
+                        if collection.id == RecipeCollection.allRecipesID { allRecipesGrid }
+                        else { collectionCarousel(collection) }
+                    }
+                } else { allRecipesGrid }
             }.padding(.top, 12).padding(.bottom, 32)
-                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: filter)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: filter.hasFilters)
         }
     }
 
     private var allRecipesGrid: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Text(filter.isActive ? "Results" : (isExplore ? "To try" : (isSearch ? "All recipes" : "My recipes"))).font(.title2.bold()).padding(.horizontal, 20)
-                .contentTransition(.opacity)
+        VStack(alignment: .leading, spacing: 16) {
+            if isExplore || isSearch || filter.isActive || store.collectionSections.filter(\.isOnHome).count > 1 {
+                Text(filter.isActive ? "Results" : (isExplore ? "To try" : (isSearch ? "All recipes" : "My recipes")))
+                    .font(.title2.bold()).padding(.horizontal, 20)
+                    .accessibilityAddTraits(.isHeader)
+            }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                 ForEach(filteredRecipes) { recipeLink($0) }
             }.padding(.horizontal, 20)
@@ -125,12 +121,15 @@ struct RecipeLibraryView: View {
         libraryContent
         .background(SupperStyle.canvas)
         .navigationTitle(isSearch ? "Search" : (isExplore ? "Explore" : "Supper"))
+        .navigationBarTitleDisplayMode(isSearch ? .inline : .automatic)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Menu("Library options", systemImage: "ellipsis") {
-                    Button("Find new recipes", systemImage: "sparkles") {
-                        if isSearch && !discovery.hasResults { discovery.prompt = filter.query }
-                        showingDiscovery = true
+                    if !isExplore {
+                        Button("Find new recipes", systemImage: "sparkles") {
+                            if isSearch && !discovery.hasResults { discovery.prompt = filter.query }
+                            showingDiscovery = true
+                        }.accessibilityIdentifier("openRecipeDiscovery")
                     }
                     Button("Pick something", systemImage: "dice") { showingPicker = true }
                     Button("Manage tags", systemImage: "tag") { showingTags = true }.accessibilityIdentifier("manageTags")
@@ -147,7 +146,7 @@ struct RecipeLibraryView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingAddRecipe) { AddRecipeView(initialCollectionIDs: isExplore ? [RecipeCollection.exploreID] : []) }
+        .sheet(isPresented: $showingAddRecipe) { AddRecipeView(initialCollectionIDs: isExplore ? [RecipeCollection.exploreID] : filter.collectionIDs) }
         .sheet(item: $editingRecipe) { AddRecipeView(recipe: $0) }
         .sheet(item: $groceryRecipe) { AddIngredientsToGroceryView(recipe: $0, servings: $0.servings) }
         .alert("Delete recipe?", isPresented: Binding(get: { deletingRecipe != nil }, set: { if !$0 { deletingRecipe = nil } }), presenting: deletingRecipe) { recipe in
@@ -203,7 +202,9 @@ struct RecipeLibraryView: View {
     }
 
     @ViewBuilder private func draggableCard(_ recipe: Recipe, route: RecipeRoute, section: String) -> some View {
-        let card = RecipeCardView(recipe: recipe, transition: RecipeTransitionSource(id: route.sourceID, namespace: transition))
+        let job = editorialPhotos.current(for: recipe, in: store.activeHouseholdID)
+        let card = RecipeCardView(recipe: recipe, transition: RecipeTransitionSource(id: route.sourceID, namespace: transition),
+                                  photoStatus: job?.label, inCarousel: section != "all")
         if let householdID = store.activeHouseholdID {
             card.onDrag {
                 let item = RecipeDragItem(recipeID: recipe.id, householdID: householdID, sourceCollectionID: UUID(uuidString: section))

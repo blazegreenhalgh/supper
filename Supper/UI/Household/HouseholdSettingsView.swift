@@ -23,13 +23,14 @@ struct HouseholdSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section("On this device") {
                     NavigationLink { AISettingsView() } label: { Label("AI", systemImage: "sparkles") }
                         .accessibilityIdentifier("openAISettings")
                 }
-                Section("Your identity") {
+                Section("Your household name") {
                     TextField("Display name", text: $name)
                     Button("Save name") { do { try store.renameMember(name) } catch { self.error = error.localizedDescription } }
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == store.currentMemberName)
                 }
                 Section("Household members") {
                     ForEach(uniqueMembers) { member in
@@ -84,7 +85,7 @@ struct HouseholdSettingsView: View {
                                         confirmRemoval(household)
                                     }
                                     if household.incoming {
-                                        Button("Hide on this iPhone", systemImage: "eye.slash") {
+                                        Button("Hide on This Device", systemImage: "eye.slash") {
                                             libraryToHide = household
                                             showingHideConfirmation = true
                                         }
@@ -121,7 +122,7 @@ struct HouseholdSettingsView: View {
                 } message: { household in
                     Text(removalMessage(household))
                 }
-                .confirmationDialog("Hide this library on this iPhone?", isPresented: $showingHideConfirmation, titleVisibility: .visible, presenting: libraryToHide) { household in
+                .confirmationDialog("Hide this library on this device?", isPresented: $showingHideConfirmation, titleVisibility: .visible, presenting: libraryToHide) { household in
                     Button("Hide library") {
                         do { try store.hideIncomingLibrary(household.id); name = store.currentMemberName }
                         catch { self.error = CloudProblem.message(error) }

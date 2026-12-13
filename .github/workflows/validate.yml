@@ -50,6 +50,9 @@ jobs:
         # A booted device may still be migrating data or starting system apps;
         # launching XCTest then caused minute-long app-launch stalls/timeouts.
         run: xcrun simctl bootstatus 'iPhone 17 Pro' -b
+      - name: Add a meal to the simulator photo library
+        if: matrix.suite == 'library'
+        run: xcrun simctl addmedia 'iPhone 17 Pro' Supper/Assets.xcassets/DiscoveryFood.imageset/discovery-food.jpg
       - name: Run UI regression tests in one session
         env:
           SUPPER_TEST_SUITE: ${{ matrix.suite }}

@@ -20,6 +20,17 @@ struct AddIngredientsToGroceryView: View {
     var body: some View {
         NavigationStack {
             List {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(recipe.title).font(.headline)
+                        if let servings { Text("\(servings) servings").font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    let all = Set(recipe.ingredients.map(\.id))
+                    Button(selected == all ? "Deselect All" : "Select All") {
+                        selected = selected == all ? [] : all
+                    }.buttonStyle(.borderless).fixedSize(horizontal: true, vertical: false)
+                }.listRowBackground(Color.clear)
                 ForEach(IngredientSection.sections(scaledIngredients)) { group in
                   Section(group.title) {
                     ForEach(group.ingredients) { ingredient in

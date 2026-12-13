@@ -5,6 +5,107 @@ import Testing
 struct RecipePhotoTests {
     private let page = URL(string: "https://recipes.example/food/naan")!
 
+    @MainActor @Test func editorialPhotoFollowsOnlyItsSavedSourceAndHousehold() async throws {
+        let jobs = EditorialPhotos()
+        let job = EditorialPhoto()
+        let source = Data([1])
+        let household = UUID()
+        var recipe = Recipe(title: "Noodles", imageData: source)
+        let response = RecipePhotoProposal(image: Data([2]), previousImage: source, originalPhoto: source, kind: .enhanced)
+        job.start(source: source) { _ in response }
+        job.start(source: source) { _ in Issue.record("A double tap started another upload"); return response }
+        #expect(jobs.current(for: recipe, in: household) == nil)
+        jobs.retain(job, for: recipe, in: household)
+        await job.waitForCompletion()
+        recipe.notes = "Add lime"
+        jobs.reconcile([recipe], in: household)
+        #expect(jobs.current(for: recipe, in: household) === job)
+        #expect(jobs.current(for: recipe, in: UUID()) == nil)
+        guard case .ready(let photo) = job.phase else {
+            Issue.record("A matching result should be available for review")
+            return
+        }
+        #expect(recipe.imageData == source)
+        let approved = try photo.applying(to: RecipeDraft(recipe: recipe))
+        #expect(approved.imageData == response.image)
+        #expect(approved.notes.contains("Add lime"))
+        recipe.imageData = Data([3])
+        jobs.reconcile([recipe], in: household)
+        #expect(job.source == nil)
+        #expect(jobs.current(for: recipe, in: household) == nil)
+    }
+
+    @MainActor @Test func editorialPhotoRejectsOldResultsAndSupportsManualRetry() async {
+        let job = EditorialPhoto()
+        let old = Data([1])
+        let new = Data([2])
+        job.start(source: old) { data in
+            RecipePhotoProposal(image: Data([3]), previousImage: data, originalPhoto: data, kind: .enhanced)
+        }
+        job.reset()
+        job.start(source: new) { _ in
+            RecipePhotoProposal(image: Data([3]), previousImage: old, originalPhoto: old, kind: .enhanced)
+        }
+        await job.waitForCompletion()
+        guard case .failed = job.phase else { Issue.record("Mismatched source was accepted"); return }
+        #expect(job.source == new)
+        job.start(source: new) { data in
+            RecipePhotoProposal(image: Data([4]), previousImage: data, originalPhoto: data, kind: .enhanced)
+        }
+        await job.waitForCompletion()
+        guard case .ready(let photo) = job.phase else { Issue.record("Retry failed"); return }
+        #expect(photo.image == Data([4]))
+    }
+
+    @MainActor @Test func changingHouseholdDropsUnapprovedPhotos() async {
+        let jobs = EditorialPhotos()
+        let job = EditorialPhoto()
+        let source = Data([1])
+        let recipe = Recipe(title: "Pasta", imageData: source)
+        let household = UUID()
+        job.start(source: source) { _ in throw SupperError.invalid("Offline") }
+        jobs.retain(job, for: recipe, in: household)
+        await job.waitForCompletion()
+        guard case .failed(let message) = job.phase else { Issue.record("Expected a visible failure"); return }
+        #expect(message.contains("Offline"))
+        jobs.reconcile([recipe], in: UUID())
+        #expect(job.source == nil)
+        #expect(jobs.current(for: recipe, in: household) == nil)
+    }
+
+    @Test func editingNamePreservesNewHouseholdIngredientsNotesAndMemberships() throws {
+        let first = UUID(), second = UUID(), local = UUID()
+        let base = Recipe(title: "Rice", collectionIDs: [first])
+        var draft = RecipeDraft(recipe: base)
+        draft.title = "Chicken rice"
+        draft.collectionIDs = [local]
+        var latest = base
+        latest.collectionIDs.formUnion([second, RecipeCollection.exploreID])
+        latest.notes = "Toast the rice"
+        latest.imageData = Data([4])
+        latest.ingredients = [Ingredient(name: "Chicken")]
+        latest.reactions = [RecipeReaction(personID: "Other", emoji: "😍")]
+        let merged = try draft.merging(changesFrom: base, into: latest)
+        #expect(merged.title == "Chicken rice")
+        #expect(merged.collectionIDs == [second, local, RecipeCollection.exploreID])
+        #expect(merged.notes == latest.notes)
+        #expect(merged.ingredients == latest.ingredients)
+        #expect(merged.imageData == latest.imageData)
+        #expect(merged.reactions == latest.reactions)
+        #expect(merged.createdAt == latest.createdAt)
+    }
+
+    @Test func simultaneousCoverReplacementsRequireReview() throws {
+        let base = Recipe(title: "Rice", imageData: Data([1]))
+        var draft = RecipeDraft(recipe: base)
+        draft.imageData = Data([2])
+        var latest = base
+        latest.imageData = Data([3])
+        #expect(throws: SupperError.self) { try draft.merging(changesFrom: base, into: latest) }
+        latest.imageData = draft.imageData
+        #expect(try draft.merging(changesFrom: base, into: latest) == latest)
+    }
+
     @Test func photoMetadataUsesRealStructuredAndSocialImages() {
         let html = #"""
         <script type="application/ld+json">{"@type":"Recipe","name":"Naan","image":"https://cdn.example/naan.jpg"}</script>

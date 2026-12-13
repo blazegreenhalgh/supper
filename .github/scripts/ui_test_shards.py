@@ -32,6 +32,8 @@ SUITES = {
         "testRecipeDragMovesBetweenHomeCollections",
     ],
     "library": [
+        "testSimulatorPhotoLibrary",
+        "testSaveMealWhileCreatingCoverThenReviewAndAddDetails",
         "testMainTagsCreateRenameDeleteAndIndividualEntry",
         "testTagsSheetAndSimpleGrocerySelection",
         "testNativeBackAndInteractiveTransitionsPreserveSearch",

@@ -14,14 +14,14 @@ struct RecipeAssistanceView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextEditor(text: $text).frame(minHeight: 200).accessibilityLabel("Recipe text")
-                    PhotosPicker(selection: $photo, matching: .images) { Label("Read screenshot or cookbook photo", systemImage: "text.viewfinder") }.disabled(progress != nil)
-                } header: { Text("Paste recipe text") } footer: { Text("A meal photo can be added directly in the recipe editor. Supper won't guess ingredients from its appearance.") }
+                    TextEditor(text: $text).disabled(progress != nil).frame(minHeight: 160).accessibilityLabel("Recipe text")
+                    PhotosPicker(selection: $photo, matching: .images) { Label("Scan a Screenshot or Cookbook Page", systemImage: "text.viewfinder") }.disabled(progress != nil)
+                } header: { Text("Paste recipe text") } footer: { Text("Choose a photo with written ingredients or instructions.") }
                 Section {
-                    Text("Text recognition stays on-device. Assisted extraction sends the recipe text to OpenAI using your API key; without a key, a basic local draft is available.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Supper reads photos on this device. If you set up AI, OpenAI receives the text to organise your draft.").font(.footnote).foregroundStyle(.secondary)
                     NavigationLink("AI settings") { AISettingsView() }
                     if let progress { ProgressView(progress); Button("Cancel processing", role: .cancel) { task?.cancel(); self.progress = nil } }
-                    else { Button("Create editable draft", action: structure).disabled(text.isEmpty) }
+                    else { Button("Create Draft", action: structure).disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
                 }
                 if let result {
                     Section("Review") {
@@ -32,19 +32,21 @@ struct RecipeAssistanceView: View {
                     }
                 }
             }
-            .navigationTitle("Recipe assistance").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Import Recipe Text").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } } }
-            .onDisappear { task?.cancel() }
+            .onDisappear { task?.cancel(); progress = nil }
+            .onChange(of: text) { _, _ in result = nil }
             .onChange(of: photo) { _, item in
                 guard let item else { return }
+                photo = nil
                 task?.cancel(); result = nil; progress = "Reading text on this device…"
                 task = Task {
-                    defer { progress = nil }
+                    defer { if !Task.isCancelled { progress = nil } }
                     do {
                         guard let data = try await item.loadTransferable(type: Data.self) else { throw SupperError.invalid("Choose the image again.") }
                         let recognized = try await OnDeviceRecipeAssistant().recognizeText(in: data)
                         try Task.checkCancellation(); text = recognized
-                    } catch { if !(error is CancellationError) { self.error = error.localizedDescription } }
+                    } catch { if !Task.isCancelled, !(error is CancellationError) { self.error = error.localizedDescription } }
                 }
             }
             .supperError($error, title: "Couldn't read recipe")
@@ -53,9 +55,9 @@ struct RecipeAssistanceView: View {
     private func structure() {
         task?.cancel(); result = nil; progress = "Extracting recipe details…"
         task = Task {
-            defer { progress = nil }
+            defer { if !Task.isCancelled { progress = nil } }
             do { let value = try await CloudRecipeAssistant().structure(text); try Task.checkCancellation(); result = value }
-            catch { if !(error is CancellationError) { self.error = error.localizedDescription } }
+            catch { if !Task.isCancelled, !(error is CancellationError) { self.error = error.localizedDescription } }
         }
     }
 }
@@ -115,7 +117,7 @@ struct GroupRecoveryView: View {
                 let recovered = try await RecipeImportService().importRecipe(from: sourceURL)
                 try Task.checkCancellation(); proposals = GroupRecovery.suggestions(for: ingredients, recovered: recovered.ingredients)
                 selected = Set(proposals.keys); loaded = true
-            } catch { if !(error is CancellationError) { self.error = error.localizedDescription } }
+            } catch { if !Task.isCancelled, !(error is CancellationError) { self.error = error.localizedDescription } }
         }
     }
 }

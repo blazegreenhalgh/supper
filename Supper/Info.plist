@@ -12,6 +12,8 @@
         <key>UTTypeDescription</key><string>Supper recipe section content</string>
         <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     </dict></array>
+    <key>NSCameraUsageDescription</key>
+    <string>Take a photo of your meal to save with your recipe.</string>
     <key>CKSharingSupported</key><true/>
     <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
     <key>CloudKitContainerIdentifier</key>

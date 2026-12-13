@@ -12,11 +12,15 @@ struct RecipeFilterChips: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            if filter.isActive {
-                Button { filter = RecipeFilter() } label: {
+            if filter.hasFilters {
+                Button {
+                    let query = filter.query
+                    filter = RecipeFilter()
+                    filter.query = query
+                } label: {
                     Image(systemName: "xmark").frame(width: labelHeight, height: labelHeight)
                 }
-                .supperGlassButton()
+                .buttonStyle(.bordered).buttonBorderShape(.circle)
                 .foregroundStyle(.primary)
                 .accessibilityLabel("Clear filters")
                 .accessibilityIdentifier("clearFilters")
@@ -55,11 +59,11 @@ struct RecipeFilterChips: View {
                 }
             }
             // Inset the content, not the viewport: chips travel to the screen edge.
-            .contentMargins(.leading, filter.isActive ? 0 : 20, for: .scrollContent)
+            .contentMargins(.leading, filter.hasFilters ? 0 : 20, for: .scrollContent)
             .contentMargins(.trailing, 20, for: .scrollContent)
             .accessibilityIdentifier("filterScrollView")
         }
-        .font(.subheadline).controlSize(.small)
+        .font(.subheadline).controlSize(.regular)
         .sheet(isPresented: $showingTags) { TagsView() }
     }
 
@@ -72,9 +76,10 @@ struct RecipeFilterChips: View {
 
 private extension View {
     func filterChip(active: Bool, identifier: String) -> some View {
-        supperGlassButton(prominent: active)
-            .tint(active ? Color(uiColor: .systemBlue) : Color.primary)
-            .foregroundStyle(active ? Color.white : Color.primary)
+        buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(active ? Color.accentColor : Color.secondary)
+            .foregroundStyle(active ? Color.accentColor : Color.primary)
             .accessibilityIdentifier(identifier)
             .accessibilityValue(active ? "Active" : "Not active")
             .accessibilityAddTraits(active ? .isSelected : [])

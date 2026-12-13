@@ -12,6 +12,9 @@ struct RecipeCoverView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var uploadedPhoto: Data?
     @State private var loadingPhoto = false
+    @State private var loadFailed = false
+    @State private var confirmStop = false
+    private var reference: Data? { loadFailed ? nil : (uploadedPhoto ?? draft.imageData) }
     @State private var photos: [RecipePhotoProposal] = []
     @State private var reviewing: RecipePhotoProposal?
     @State private var busy = false
@@ -29,12 +32,12 @@ struct RecipeCoverView: View {
                 Section {
                     Picker("Photo option", selection: $mode) {
                         ForEach(RecipePhotoKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.accessibilityIdentifier("coverMode")
+                    }.disabled(busy || loadingPhoto).accessibilityIdentifier("coverMode")
                     if mode == .enhanced { photoUpload }
                     TextField(mode == .online ? "Dish, style or a photo/page link" : "Style preferences (optional)", text: $request, axis: .vertical)
-                        .lineLimit(2...4).accessibilityIdentifier("coverRequest")
+                        .lineLimit(2...4).disabled(busy).accessibilityIdentifier("coverRequest")
                 } header: { Text(draft.title.isEmpty ? "Recipe photo" : draft.title) } footer: {
-                    Text(mode == .enhanced ? "Create a new top-down cookbook photograph using your photo as the reference for the food. Your selected photo is sent to OpenAI; compare the generated result with the original before using it." :
+                    Text(mode == .enhanced ? "OpenAI uses this photo to create an overhead cookbook shot. Compare both photos before choosing a cover." :
                          mode == .online ? "Find real photos on published recipe pages, or paste a public photo link. Source credits are kept with your recipe." :
                          "Create a top-down editorial cookbook photograph from your recipe title and ingredients. This produces an AI-generated image of the dish.")
                 }
@@ -57,11 +60,11 @@ struct RecipeCoverView: View {
                         Button("Stop", role: .cancel, action: stop)
                     } else if settings.isConfigured {
                         Button(actionTitle, systemImage: mode == .online ? "photo.on.rectangle.angled" : "sparkles", action: prepare)
-                            .disabled(loadingPhoto || request.count > 1200 || (mode == .enhanced && uploadedPhoto == nil && draft.imageData == nil) ||
+                            .disabled(loadingPhoto || request.count > 1200 || (mode == .enhanced && reference == nil) ||
                                       (mode != .enhanced && draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && request.isEmpty))
                             .accessibilityIdentifier("prepareRecipePhoto")
                     } else { NavigationLink("Set up OpenAI") { AISettingsView() } }
-                } footer: { Text("Uses your OpenAI API key with separate API charges. Nothing replaces your recipe photo until you choose Use photo.") }
+                } footer: { Text("OpenAI API charges apply. Your current cover stays until you choose Use Photo.") }
                 if !photos.isEmpty {
                     Section("Choose a photo") {
                         ForEach(photos) { photo in
@@ -77,9 +80,21 @@ struct RecipeCoverView: View {
                 }
             }.scrollContentBackground(.hidden).background(SupperStyle.canvas)
                 .navigationTitle("Recipe cover").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { stop(); dismiss() } } }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") {
+                            if busy { confirmStop = true }
+                            else { photoTask?.cancel(); dismiss() }
+                        }
+                    }
+                }
+                .interactiveDismissDisabled(busy)
+                .confirmationDialog("Stop creating this photo?", isPresented: $confirmStop, titleVisibility: .visible) {
+                    Button("Stop and Close", role: .destructive) { stop(); dismiss() }
+                    Button("Keep Waiting", role: .cancel) {}
+                }
                 .onAppear { if !initialized { mode = initialMode; request = initialRequest; initialized = true } }
-                .onDisappear { stop(); photoTask?.cancel() }
+                .onDisappear { if !busy { photoTask?.cancel() } }
                 .onChange(of: mode) { _, _ in stop(); photos = []; error = nil }
                 .onChange(of: photoItem) { _, item in loadPhoto(item) }
                 .sheet(item: $reviewing) { photo in
@@ -96,7 +111,7 @@ struct RecipeCoverView: View {
     }
 
     @ViewBuilder private var photoUpload: some View {
-        if let image = uploadedPhoto ?? draft.imageData {
+        if let image = reference {
             RecipeImage(data: image).frame(height: 180).clipShape(.rect(cornerRadius: 18))
             Text(uploadedPhoto == nil ? "Using the current recipe photo" : "Using your uploaded photo").font(.caption).foregroundStyle(.secondary)
         }
@@ -104,23 +119,39 @@ struct RecipeCoverView: View {
             Label(uploadedPhoto == nil ? "Upload a food photo" : "Choose another photo", systemImage: "photo.badge.plus")
         }.disabled(busy).accessibilityIdentifier("uploadFoodPhoto")
         if loadingPhoto { ProgressView("Loading photo…") }
+        if loadFailed, draft.imageData != nil {
+            Button("Use Current Recipe Photo") { loadFailed = false }
+        }
     }
 
     private var actionTitle: String { mode == .online ? "Find photos online" : mode == .generated ? "Generate cover" : "Create cookbook photo" }
     private func stop() { requestID = UUID(); task?.cancel(); task = nil; busy = false }
     private func loadPhoto(_ item: PhotosPickerItem?) {
-        photoTask?.cancel(); stop(); photos = []; uploadedPhoto = nil; loadingPhoto = item != nil
+        guard let item else { return }
+        photoItem = nil
+        photoTask?.cancel()
+        stop()
+        photos = []
+        uploadedPhoto = nil
+        loadFailed = false
+        loadingPhoto = true
         photoTask = Task {
             defer { if !Task.isCancelled { loadingPhoto = false } }
             do {
-                guard let item, let data = try await item.loadTransferable(type: Data.self) else { return }
+                guard let data = try await item.loadTransferable(type: Data.self) else { throw OpenAIResponse.invalid }
                 try Task.checkCancellation()
-                uploadedPhoto = try RecipePhotoImage.jpeg(data)
-            } catch { if !Task.isCancelled { self.error = "Couldn’t load this photo. Choose it again." } }
+                let prepared = try await RecipePhotoImage.prepare(data)
+                try Task.checkCancellation()
+                uploadedPhoto = prepared
+            } catch {
+                guard !Task.isCancelled else { return }
+                loadFailed = true
+                self.error = "Couldn’t open this photo. Choose it again or select another image."
+            }
         }
     }
     private func prepare() {
-        guard !busy else { return }
+        guard !busy, !loadingPhoto, mode != .enhanced || reference != nil else { return }
         let snapshot = draft; let selectedMode = mode; let original = uploadedPhoto; let preferences = request
         busy = true; error = nil; photos = []; startedAt = Date(); progress = "Preparing your request…"
         let id = UUID(); requestID = id

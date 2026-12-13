@@ -3,14 +3,14 @@ import SwiftUI
 struct RecipeTagsSheet: View {
     @EnvironmentObject private var store: RecipeStore
     @Environment(\.dismiss) private var dismiss
-    let recipe: Recipe
+    @State private var recipe: Recipe
     private let onSaveTags: (([String]) -> Void)?
     @State private var tags: [String]
     @State private var householdID: UUID?
     @State private var error: String?
 
     init(recipe: Recipe, onSaveTags: (([String]) -> Void)? = nil) {
-        self.recipe = recipe
+        _recipe = State(initialValue: recipe)
         self.onSaveTags = onSaveTags
         _tags = State(initialValue: RecipeTagNames.normalized(recipe.tags))
     }
@@ -31,12 +31,10 @@ struct RecipeTagsSheet: View {
         do {
             let tags = RecipeTagNames.normalized(tags)
             if let onSaveTags { onSaveTags(tags); dismiss(); return }
-            guard householdID == store.activeHouseholdID,
-                  var latest = store.recipes.first(where: { $0.id == recipe.id }) else {
-                throw SupperError.invalid("Switch back to this recipe’s household before saving your tags.")
-            }
-            latest.tags = tags
-            try store.updateRecipe(latest)
+            guard let householdID else { throw SupperError.invalid("Choose a household first.") }
+            var draft = RecipeDraft(recipe: recipe)
+            draft.tags = tags
+            try store.saveDraft(draft, original: recipe, householdID: householdID)
             dismiss()
         } catch { self.error = "\(error.localizedDescription) Your tags are kept here; try Save again." }
     }

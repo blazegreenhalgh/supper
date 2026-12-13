@@ -1,3 +1,11 @@
+Save a meal now and add the recipe later
+
+- Tap + in Recipes. Take a photo or choose one from Photos, enter a name and save. Try this without an API key and with the phone offline.
+- Reopen the meal and tap Add Recipe Details. Enter ingredients and steps or import a recipe. Check that your photo and name stay in place.
+- If you use OpenAI, tap Create Editorial Photo before saving. This sends the photo to OpenAI and may incur API charges. Keep Supper open, browse Recipes and look for the preview on the saved meal.
+- Compare Original and Generated. Choose Keep Original or Use Photo and check the saved cover. If generation fails, check that the original is safe and retry is available. Leave API keys out of feedback.
+- Try a portrait camera photo, a photo from iCloud and a cancelled selection. Check that the editor stays open and uses only the selected photo.
+
 Explore keeps recipes saved for later separate from your everyday cookbook.
 
 - Keep a recipe from What are you craving? and confirm it appears in Explore, beside Search, without appearing in Recipes.

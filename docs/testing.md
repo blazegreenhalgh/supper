@@ -44,6 +44,22 @@ Explore, moving a recipe in both directions, and Search finding it afterward.
 `python3 .github/scripts/ui_test_shards.py --suite discovery` prints the selection
 arguments for the complete discovery suite.
 
+## Checking meal photos
+
+The library worker adds the bundled food image to Photos before testing.
+For a local run, use a dedicated test simulator and seed it once after boot.
+
+```sh
+xcrun simctl bootstatus 'iPhone 17 Pro' -b
+xcrun simctl addmedia 'iPhone 17 Pro' Supper/Assets.xcassets/DiscoveryFood.imageset/discovery-food.jpg
+```
+
+Select `testSimulatorPhotoLibrary` to exercise the native picker, preview the
+original in dark mode and keep it. `testSaveMealWhileCreatingCoverThenReviewAndAddDetails`
+checks saving mid-request, approving the cover and returning to the editor.
+Both tests intercept the image request locally. They verify the workflow
+without checking live model access, image quality or camera hardware.
+
 CI retries only classified simulator launch/termination failures once, after
 verifying the original run completed every selected test. Assertions, unknown
 errors and incomplete runs fail. Both result bundles and the original log are

@@ -43,7 +43,9 @@ for the workflow, tester instructions, and verification details.
 
 ## Recipe assistance
 
-Add your personal OpenAI API key in Household settings → AI. GPT-5.6 Terra handles published recipe discovery, editor chat, text extraction and step ingredient matching; GPT Image 2.5 Flare creates optional covers. Keys stay in this device’s Keychain, not CloudKit. API billing is separate from ChatGPT. See [AI setup and sourcing guarantees](docs/recipe-assistant.md).
+Tap **+** in Recipes, take or choose a meal photo, and enter a name. Save immediately, or tap **Create Editorial Photo** before saving. You can browse while Supper creates the cover. Open the recipe, compare **Original** and **Generated**, and select **Use Photo**. The original stays on the saved recipe until you accept. A pending request and an unaccepted result last only for the current session. **Add Recipe Details** lets you enter ingredients and steps or import them later. A name alone also works offline.
+
+Add your personal OpenAI API key in Household settings → AI. GPT-5.6 Terra handles published recipe discovery, editor chat, text extraction and step ingredient matching. GPT Image 2.5 Flare creates covers from recipes. GPT Image 2.5 Sunburst creates editorial covers from food photos. Keys stay in this device’s Keychain, not CloudKit. API billing is separate from ChatGPT. See [AI setup and sourcing guarantees](docs/recipe-assistant.md).
 
 Discovery imports only published recipes, never generated ones. Editor chat can adapt a published base to your ingredients, preserving core quantities and explaining estimated seasonings and method changes for review; adaptations are not kitchen-tested. URL import prefers structured `Recipe` metadata and explicit ingredient headings. Vision recognizes recipe text in photos. Small formatting, tags and cookbook filter interpretation remain on-device. Manual capture and deterministic quantities remain available offline without a key; URL import needs internet but no key.
 

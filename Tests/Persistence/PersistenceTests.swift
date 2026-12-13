@@ -1,6 +1,7 @@
 import Foundation
 import CoreData
 import CloudKit
+import Combine
 import Testing
 @testable import SupperCore
 @testable import SupperPersistence
@@ -16,6 +17,61 @@ import Testing
         #expect(store.isReady)
         return store
     }
+    @Test func saveNowReviewAndImportLaterKeepBothPeopleChanges() async throws {
+        let store = try await makeStore()
+        let household = try #require(store.activeHouseholdID)
+        let source = Data([1, 2])
+        let cover = Data([3, 4])
+        let recipe = Recipe(title: "Sunday pasta", imageData: source)
+        try store.addRecipe(recipe)
+        let proposal = RecipePhotoProposal(image: cover, previousImage: source, originalPhoto: source, kind: .enhanced)
+        var edited = recipe
+        edited.notes = "Use fresh herbs"
+        try store.updateRecipe(edited)
+        try store.setExplore(true, recipeID: recipe.id)
+        try store.setReaction("❤️", for: recipe)
+        #expect(throws: SupperError.self) { try store.acceptCover(proposal, recipeID: recipe.id, householdID: UUID()) }
+        try store.acceptCover(proposal, recipeID: recipe.id, householdID: household)
+        #expect(throws: SupperError.self) { try store.acceptCover(proposal, recipeID: recipe.id, householdID: household) }
+        let original = try #require(store.recipes.first)
+        let imported = RecipeDraft(title: "Pasta", imageData: Data([5]), notes: "From the book",
+                                   ingredients: [Ingredient(name: "Basil")], steps: [RecipeStep(text: "Toss")])
+        let draft = RecipeDraft(recipe: original).importingDetails(from: imported)
+        try store.saveDraft(draft, original: original, householdID: household)
+        store.persistence.container.viewContext.refreshAllObjects()
+        try store.refresh()
+        let saved = try #require(store.recipes.first)
+        #expect(saved.title == recipe.title)
+        #expect(saved.imageData == cover)
+        #expect(saved.notes.contains("Use fresh herbs"))
+        #expect(saved.notes.contains("Cover generated"))
+        #expect(saved.notes.contains("From the book"))
+        #expect(saved.isInExplore)
+        #expect(saved.reactions.first?.emoji == "❤️")
+        #expect(saved.ingredients.first?.name == "Basil")
+        #expect(saved.steps.first?.text == "Toss")
+    }
+
+    @Test func groceryChangesDoNotRepublishRecipes() async throws {
+        let store = try await makeStore()
+        let recipe = Recipe(title: "Frittata", ingredients: [Ingredient(name: "Eggs")])
+        try store.addRecipe(recipe)
+        var publications = 0
+        let token = store.$recipes.dropFirst().sink { _ in publications += 1 }
+        defer { token.cancel() }
+        try store.addIngredientsToGroceryList(from: recipe, ingredients: recipe.ingredients, operationID: UUID())
+        try store.addGroceryItem(name: "Pepper")
+        #expect(store.groceryItems.count == 2)
+        try store.toggleGroceryItem(try #require(store.groceryItems.first))
+        #expect(store.groceryItems.contains { $0.isChecked })
+        try store.clearAllGroceryItems()
+        #expect(store.groceryItems.isEmpty)
+        try store.refresh()
+        #expect(publications == 0)
+        try store.addRecipe(Recipe(title: "Pizza"))
+        #expect(publications == 1)
+    }
+
     @Test func tagCatalogRenamesMergesAndDeletesAcrossRecipes() async throws {
         let store = try await makeStore()
         let collection = RecipeCollection(name: "Favourites", isOnHome: true)

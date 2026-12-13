@@ -11,6 +11,7 @@ struct RecipeRoute: Hashable {
 
 struct RootView: View {
     @EnvironmentObject private var store: RecipeStore
+    @State private var editorialPhotos = EditorialPhotos()
     @State private var filter = RecipeFilter()
     @State private var path: [RecipeRoute] = []
     @Namespace private var recipeTransition
@@ -20,7 +21,25 @@ struct RootView: View {
     @State private var explorePath: [RecipeRoute] = []
     @State private var searchFilter = RecipeFilter()
     @State private var searchPath: [RecipeRoute] = []
+
     var body: some View {
+        if store.isReady {
+            tabs
+        } else if let message = store.errorMessage {
+            ContentUnavailableView {
+                Label("Library unavailable", systemImage: "books.vertical")
+            } description: {
+                Text(message).textSelection(.enabled)
+            }
+            .background(SupperStyle.canvas)
+        } else {
+            ProgressView("Loading Supper…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(SupperStyle.canvas)
+        }
+    }
+
+    private var tabs: some View {
         TabView {
             Tab("Recipes", systemImage: "fork.knife") {
                 NavigationStack(path: $path) {
@@ -56,12 +75,14 @@ struct RootView: View {
                 .searchPresentationToolbarBehavior(.avoidHidingContent)
             }
         }
-        .overlay {
-            if !store.isReady && store.errorMessage == nil { ProgressView("Loading Supper…").padding(20).supperGlassSurface() }
+        .environment(editorialPhotos)
+        .onReceive(store.$recipes) { recipes in
+            editorialPhotos.reconcile(recipes, in: store.activeHouseholdID)
         }
         .supperError($store.errorMessage, title: "Supper couldn't complete that")
         .sheet(isPresented: Binding(get: { store.pendingInvitation != nil }, set: { if !$0 { store.pendingInvitation = nil } })) { HouseholdInvitationView() }
         .onChange(of: store.activeHouseholdID) { _, _ in
+            editorialPhotos.reset()
             path.removeAll(); searchPath.removeAll(); explorePath.removeAll()
             filter = RecipeFilter(); searchFilter = RecipeFilter(); exploreFilter = RecipeFilter()
         }

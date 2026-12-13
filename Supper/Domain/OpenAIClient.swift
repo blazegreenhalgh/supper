@@ -38,10 +38,15 @@ public struct OpenAIClient: Sendable {
         return key
     }
 
-    public func testConnection() async throws {
-        let data = try await request(path: "models/\(Self.model)", body: nil)
+    public func testConnection() async throws { try await checkModel(Self.model) }
+
+    /// Model visibility is independent of edit permissions and available credit.
+    public func checkEditorialPhotoModel() async throws { try await checkModel(Self.imageEditModel) }
+
+    private func checkModel(_ model: String) async throws {
+        let data = try await request(path: "models/\(model)", body: nil)
         struct Model: Decodable { let id: String }
-        guard let value = try? JSONDecoder().decode(Model.self, from: data), value.id == Self.model else { throw OpenAIResponse.invalid }
+        guard let value = try? JSONDecoder().decode(Model.self, from: data), value.id == model else { throw OpenAIResponse.invalid }
     }
 
     public func structured<T: Decodable>(_ type: T.Type, instructions: String, input: String,

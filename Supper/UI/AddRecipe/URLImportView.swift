@@ -16,12 +16,15 @@ struct URLImportView: View {
                 Section {
                     TextField("https://…", text: $urlText)
                         .keyboardType(.URL)
+                        .submitLabel(.go)
+                        .onSubmit(importRecipe)
+                        .disabled(isImporting)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
                     Text("Recipe URL")
                 } footer: {
-                    Text("Supper reads structured recipe data from the page and turns it into a clean recipe.")
+                    Text("Paste a recipe link. Review the ingredients and steps before saving.")
                 }
 
                 Section {
@@ -61,12 +64,12 @@ struct URLImportView: View {
 
     private var parsedURL: URL? {
         guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
         return url
     }
 
     private func importRecipe() {
-        guard let url = parsedURL else { return }
+        guard !isImporting, let url = parsedURL else { return }
         isImporting = true
         importTask = Task {
             do {

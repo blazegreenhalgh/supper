@@ -10,7 +10,7 @@ private struct RecipeContentDrag: Codable {
     let itemID: UUID?
 }
 
-/// Open content sections with native glass controls and stable drag targets.
+/// Drag targets also expose item moves through VoiceOver actions.
 private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
     @Binding var content: RecipeSectionedContent<Item>
     let defaultTitle: String
@@ -26,7 +26,8 @@ private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        let positions = Dictionary(content.flattened.enumerated().map { ($1.id, $0) }, uniquingKeysWith: min)
+        VStack(alignment: .leading, spacing: 28) {
             ForEach(content.sections) { section in
                 VStack(alignment: .leading, spacing: 8) {
                     sectionHeader(section)
@@ -35,7 +36,7 @@ private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
                             if item.id != section.items.first?.id { Divider() }
                             Button { edit(itemInSection(item, title: section.title)) } label: {
                                 HStack(spacing: 12) {
-                                    row(item, content.flattened.firstIndex(where: { $0.id == item.id }) ?? 0)
+                                    row(item, positions[item.id] ?? 0)
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.medium)).foregroundStyle(.tertiary)
                                 }
@@ -44,7 +45,27 @@ private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
                             }
                             .buttonStyle(.plain)
                             .onDrag { provider(section: nil, itemID: item.id) }
-                            .accessibilityHint("Tap to edit. Drag to move to another section.")
+                            .accessibilityHint("Edit this \(itemName) or move it to another section.")
+                            .accessibilityActions {
+                                if let index = section.items.firstIndex(where: { $0.id == item.id }) {
+                                    if index > 0 {
+                                        Button("Move Up") {
+                                            content.moveItem(item.id, to: section.title, before: section.items[index - 1].id)
+                                        }
+                                    }
+                                    if index + 1 < section.items.count {
+                                        Button("Move Down") {
+                                            let next = index + 2 < section.items.count ? section.items[index + 2].id : nil
+                                            content.moveItem(item.id, to: section.title, before: next)
+                                        }
+                                    }
+                                }
+                                ForEach(content.sections.filter { $0.id != section.id }) { destination in
+                                    Button("Move to \(destination.title.isEmpty ? defaultTitle : destination.title)") {
+                                        content.moveItem(item.id, to: destination.title)
+                                    }
+                                }
+                            }
                             .contentShape(.rect)
                             .onDrop(of: [.supperRecipeContent], isTargeted: target("row-" + item.id.uuidString)) {
                                 receive($0, section: section.title, before: item.id)
@@ -78,7 +99,7 @@ private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
             Button("Add section", systemImage: "plus") {
                 renamedSection = nil; sectionName = ""; namingSection = true
             }
-            .supperGlassButton().tint(.primary).controlSize(.large)
+            .buttonStyle(.bordered).controlSize(.regular)
             .accessibilityIdentifier("addRecipeSection")
             .onDrop(of: [.supperRecipeContent], isTargeted: nil) { receive($0, section: nil) }
             Text("Drag rows between sections or drag a heading to move the whole section. Tap a row to edit it.")
@@ -103,35 +124,34 @@ private struct RecipeSectionsEditor<Item: RecipeSectionItem, Row: View>: View {
                 .onDrag { provider(section: section.title, itemID: nil) }
                 .accessibilityHint("Drag to reorder this section")
                 .accessibilityIdentifier("recipeSection-" + (section.title.isEmpty ? defaultTitle : section.title))
-            SupperGlassGroup {
-              HStack(spacing: 8) {
+            HStack(spacing: 8) {
                 Menu("Section options", systemImage: "ellipsis") {
-                Button("Rename section", systemImage: "pencil") {
-                    renamedSection = section.title; sectionName = section.title; namingSection = true
-                }
-                Button("Move section to top", systemImage: "arrow.up.to.line") {
-                    _ = content.moveSection(section.title, before: content.sections.first?.title)
-                }.disabled(content.sections.first?.id == section.id)
-                Button("Move section to bottom", systemImage: "arrow.down.to.line") {
-                    _ = content.moveSection(section.title, before: nil)
-                }.disabled(content.sections.last?.id == section.id)
-                if section.items.isEmpty && content.sections.count > 1 {
-                    Button("Delete empty section", systemImage: "trash", role: .destructive) {
-                        content.sections.removeAll { $0.id == section.id }
+                    Button("Rename section", systemImage: "pencil") {
+                        renamedSection = section.title
+                        sectionName = section.title
+                        namingSection = true
+                    }
+                    Button("Move section to top", systemImage: "arrow.up.to.line") {
+                        content.moveSection(section.title, before: content.sections.first?.title)
+                    }.disabled(content.sections.first?.id == section.id)
+                    Button("Move section to bottom", systemImage: "arrow.down.to.line") {
+                        content.moveSection(section.title, before: nil)
+                    }.disabled(content.sections.last?.id == section.id)
+                    if section.items.isEmpty && content.sections.count > 1 {
+                        Button("Delete empty section", systemImage: "trash", role: .destructive) {
+                            content.sections.removeAll { $0.id == section.id }
+                        }
                     }
                 }
+                .labelStyle(.iconOnly)
+                .accessibilityLabel("Options for \(section.title.isEmpty ? defaultTitle : section.title)")
+                Button { add(section.title) } label: {
+                    Image(systemName: "plus").font(.body.weight(.medium)).frame(minWidth: 20, minHeight: 20)
+                }
+                .accessibilityLabel("Add \(itemName) to \(section.title.isEmpty ? defaultTitle : section.title)")
+                .accessibilityIdentifier((itemName == "ingredient" ? "addIngredient" : "addMethodStep") + (content.sections.first?.id == section.id ? "" : "-" + section.title))
             }
-            .labelStyle(.iconOnly)
-            .supperGlassButton().tint(.primary).buttonBorderShape(.circle)
-            .accessibilityLabel("Options for \(section.title.isEmpty ? defaultTitle : section.title)")
-            Button { add(section.title) } label: {
-                Image(systemName: "plus").font(.body.weight(.medium)).frame(minWidth: 20, minHeight: 20)
-            }
-            .supperGlassButton().tint(.primary).buttonBorderShape(.circle)
-            .accessibilityLabel("Add \(itemName) to \(section.title.isEmpty ? defaultTitle : section.title)")
-            .accessibilityIdentifier((itemName == "ingredient" ? "addIngredient" : "addMethodStep") + (content.sections.first?.id == section.id ? "" : "-" + section.title))
-              }
-            }
+            .buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
         }
         .contentShape(.rect)
         .onDrop(of: [.supperRecipeContent], isTargeted: target(section.id)) { receive($0, section: section.title) }
@@ -219,6 +239,7 @@ struct IngredientListEditor: View {
                     .accessibilityIdentifier("autoFormatIngredients")
             }
         }
+        .recipeAssistantToolbar()
         .onChange(of: editing?.id) { _, value in onEditingChange(value != nil) }
         .navigationDestination(item: $editing) { ingredient in
             IngredientEditor(ingredient: ingredient, isNew: !content.flattened.contains { $0.id == ingredient.id },
@@ -284,7 +305,7 @@ private struct IngredientEditor: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("ingredientUnit")
                 }
-            } header: { Text("Amount · optional") } footer: { Text("Fractions, ranges and amounts such as “to taste” are welcome.") }
+            } header: { Text("Amount · optional") } footer: { Text("Use a fraction, a range or “to taste”.") }
             RecipeSectionPicker(selection: $ingredient.group, available: availableSections)
             Section {
                 Picker("Category", selection: $ingredient.categoryOverride) {
@@ -292,12 +313,14 @@ private struct IngredientEditor: View {
                     ForEach(GroceryAisle.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                 }
             } header: { Text("Shopping category") } footer: {
-                Text("Automatic suggestion: \(IngredientPresentation.matching(ingredient.name).aisle.rawValue). Choose a category to override it in Groceries.")
+                Text("Groceries will use \(IngredientPresentation.matching(ingredient.name).aisle.rawValue) when set to Automatic.")
             }
             if !isNew { Section { Button("Delete ingredient", role: .destructive) { delete(); dismiss() } } }
         }
         .scrollContentBackground(.hidden).background(SupperStyle.canvas)
         .navigationTitle(isNew ? "Add Ingredient" : "Edit Ingredient").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .recipeAssistantToolbar()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
@@ -332,6 +355,7 @@ struct MethodListEditor: View {
         }
         .background(SupperStyle.canvas)
         .navigationTitle("Method").navigationBarTitleDisplayMode(.inline)
+        .recipeAssistantToolbar()
         .onChange(of: editing?.id) { _, value in onEditingChange(value != nil) }
         .navigationDestination(item: $editing) { step in
             MethodStepEditor(step: step, isNew: !content.flattened.contains { $0.id == step.id },
@@ -358,6 +382,8 @@ private struct MethodStepEditor: View {
             if !isNew { Section { Button("Delete step", role: .destructive) { delete(); dismiss() } } }
         }
         .navigationTitle(isNew ? "Add Step" : "Edit Step").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .recipeAssistantToolbar()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
@@ -376,12 +402,14 @@ struct DraftCollectionsEditor: View {
     @Binding var selected: Set<UUID>
     var body: some View {
         List {
-            Text("Explore keeps this recipe saved for later, separate from My Recipes. Other collections can be used in either place.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            ForEach(store.collections) { collection in
-                Toggle(collection.name, isOn: Binding(get: { selected.contains(collection.id) }, set: { on in
-                    if on { selected.insert(collection.id) } else { selected.remove(collection.id) }
-                })).tint(Color(uiColor: .systemBlue))
+            Section {
+                ForEach(store.collections) { collection in
+                    Toggle(collection.name, isOn: Binding(get: { selected.contains(collection.id) }, set: { on in
+                        if on { selected.insert(collection.id) } else { selected.remove(collection.id) }
+                    }))
+                }
+            } footer: {
+                Text("Turn on Explore to save this recipe for later. Turn it off to show it in My Recipes.")
             }
         }.navigationTitle("Collections").navigationBarTitleDisplayMode(.inline)
     }

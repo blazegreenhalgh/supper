@@ -159,20 +159,20 @@ struct RecipeDiscoveryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 DiscoveryFoodScene(searching: false)
-                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 150 : 210)
+                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 120 : 170)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("What are you craving?")
                         .font(.largeTitle.weight(.bold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Something comforting. Something fresh. Something you haven’t tried yet.")
+                    Text("Search published recipes and keep your favourites in Explore.")
                         .font(.body).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("Chicken, a little spice, ready in 30 minutes…", text: $model.prompt, axis: .vertical)
-                        .lineLimit(3...8).focused($promptFocused)
+                        .lineLimit(2...8).focused($promptFocused)
                         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                        .supperGlassPanel()
+                        .background(.background, in: .rect(cornerRadius: 16))
                         .accessibilityIdentifier("discoveryPrompt")
                         .accessibilityLabel("What are you craving?")
                     if model.prompt.count > 600 {
@@ -180,15 +180,13 @@ struct RecipeDiscoveryView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("A little inspiration").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Try a suggestion").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     inspiration
                 }
                 if !canSearch {
                     NavigationLink("Set up OpenAI", destination: AISettingsView())
                     Text("Connect your account to find recipes.").font(.footnote).foregroundStyle(.secondary)
                 }
-                Text("Find published recipes, then save the ones you want to try to Explore.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 24).padding(.bottom, 24)
             .frame(maxWidth: 620).frame(maxWidth: .infinity)
@@ -229,7 +227,7 @@ struct RecipeDiscoveryView: View {
             VStack(spacing: 28) {
                 DiscoveryFoodScene(searching: true).frame(height: 260)
                 VStack(spacing: 12) {
-                    Text("A little kitchen inspiration")
+                    Text("Finding recipes…")
                         .font(.title2.weight(.semibold)).multilineTextAlignment(.center)
                     Text(model.progress).font(.subheadline).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -291,9 +289,9 @@ struct RecipeDiscoveryView: View {
     }
     private var finished: some View {
         ContentUnavailableView {
-            Label(model.review.keptIDs.isEmpty ? "Not quite your flavour?" : "Good taste.", systemImage: model.review.keptIDs.isEmpty ? "fork.knife" : "checkmark.seal")
+            Label(model.review.keptIDs.isEmpty ? "No recipes kept" : "Saved to Explore", systemImage: model.review.keptIDs.isEmpty ? "fork.knife" : "checkmark.seal")
         } description: {
-            Text(model.review.keptIDs.isEmpty ? "Try another craving to find something you'll love." : "Your recipes are saved in Explore, ready to try. Move your favourites to My Recipes whenever you like.")
+            Text(model.review.keptIDs.isEmpty ? "Try another search or undo your last discard." : "You can move these to My Recipes whenever you like.")
         } actions: {
             Button("Find more recipes", systemImage: "magnifyingglass") { model.startOver() }.supperGlassButton(prominent: true)
             if !model.review.discardedIDs.isEmpty { Button("Undo last discard", systemImage: "arrow.uturn.backward") { model.undoDiscard() } }

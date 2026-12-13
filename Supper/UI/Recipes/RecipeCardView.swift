@@ -3,6 +3,8 @@ import SwiftUI
 struct RecipeCardView: View {
     let recipe: Recipe
     var transition: RecipeTransitionSource? = nil
+    var photoStatus: String?
+    var inCarousel = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -25,28 +27,30 @@ struct RecipeCardView: View {
                     }
                 }
 
-            Text(recipe.title)
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .lineLimit(2, reservesSpace: true)
-
-            // Reserve one caption line even for recipes saved with only a title.
-            Text(" ")
-                .hidden()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(recipe.title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2, reservesSpace: inCarousel)
+                if inCarousel || photoStatus != nil || recipe.durationMinutes != nil || !recipe.tags.isEmpty {
                     HStack(spacing: 7) {
-                        if let duration = recipe.durationMinutes {
-                            Label("\(duration) min", systemImage: "clock")
-                        }
-                        if let firstTag = recipe.tags.first {
-                            Text(firstTag)
+                        if let photoStatus {
+                            Label(photoStatus, systemImage: "sparkles").foregroundStyle(.tint)
+                        } else {
+                            if let duration = recipe.durationMinutes {
+                                Label("\(duration) min", systemImage: "clock")
+                            }
+                            if let firstTag = recipe.tags.first { Text(firstTag) }
+                            if recipe.durationMinutes == nil && recipe.tags.isEmpty {
+                                Text(" ").hidden().accessibilityHidden(true)
+                            }
                         }
                     }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         // A horizontal lazy row can propose its first card's height to siblings.

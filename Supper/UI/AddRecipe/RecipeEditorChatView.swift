@@ -547,11 +547,15 @@ struct RecipeEditorChatView: View {
                                 RecipeImage(data: photo.image).frame(width: 170, height: 120).clipShape(.rect(cornerRadius: 14))
                                 Text(photo.caption).font(.caption).lineLimit(2)
                                 Label("Preview", systemImage: "eye").font(.caption.weight(.semibold))
-                            }.frame(width: 170, alignment: .leading)
+                            }
+                            .frame(width: 170, alignment: .leading)
+                            .contentShape(.rect)
                         }.buttonStyle(.plain).accessibilityIdentifier("previewChatPhoto-\(index)")
                     }
                 }
-            }.accessibilityIdentifier("chatPhotoCarousel")
+            }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("chatPhotoCarousel")
             Button("Discard photo options", role: .destructive) { session.discardPhotos() }.font(.caption).disabled(session.busy)
         }
     }

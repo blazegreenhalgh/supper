@@ -133,6 +133,16 @@ import FoundationNetworking
         try await client.testConnection()
     }
 
+    @Test func checkingEditorialModelDoesNotUploadPhotosOrCreateImages() async throws {
+        let client = try makeClient { request in
+            #expect(request.httpMethod == "GET")
+            #expect(request.url?.path == "/v1/models/gpt-image-2.5-sunburst")
+            #expect(request.httpBody == nil)
+            return (200, Data(#"{"id":"gpt-image-2.5-sunburst"}"#.utf8))
+        }
+        try await client.checkEditorialPhotoModel()
+    }
+
     @Test func invalidJSONNeverBecomesARecipe() async throws {
         let client = try makeClient { _ in
             (200, Data(#"{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Here is a recipe!"}]}]}"#.utf8))

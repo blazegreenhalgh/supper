@@ -246,6 +246,49 @@ extension RecipeDraft {
         edited.reactions = original.reactions
         return edited
     }
+
+    /// A recipe imported after dinner fills in the details of the captured meal.
+    public func importingDetails(from source: RecipeDraft) -> RecipeDraft {
+        var imported = source
+        imported.collectionIDs.formUnion(collectionIDs)
+        if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { imported.title = title }
+        imported.imageData = imageData ?? source.imageData
+        if !notes.isEmpty && !imported.notes.contains(notes) {
+            imported.notes = [notes, imported.notes].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
+        return imported
+    }
+
+    /// A household may have edited this recipe since the sheet opened. Keep
+    /// untouched fields from the store, including rows added on another device.
+    public func merging(changesFrom base: Recipe, into latest: Recipe) throws -> Recipe {
+        guard base.id == latest.id else { throw SupperError.invalid("This recipe is no longer available.") }
+        let baseline = RecipeDraft(recipe: base).makeRecipe()
+        let edited = makeRecipe()
+        var merged = latest
+        func apply<Value: Equatable>(_ field: WritableKeyPath<Recipe, Value>, _ name: String) throws {
+            let initial = baseline[keyPath: field]
+            let proposed = edited[keyPath: field]
+            guard proposed != initial else { return }
+            let current = latest[keyPath: field]
+            guard current == base[keyPath: field] || current == proposed else {
+                throw SupperError.invalid("Someone else changed the \(name). Your draft is still open. Copy your changes before reopening the recipe.")
+            }
+            merged[keyPath: field] = proposed
+        }
+        try apply(\.title, "recipe name")
+        try apply(\.imageData, "photo")
+        try apply(\.ingredients, "ingredients")
+        try apply(\.steps, "method")
+        try apply(\.notes, "notes")
+        try apply(\.durationMinutes, "duration")
+        try apply(\.servings, "servings")
+        try apply(\.tags, "tags")
+        try apply(\.sourceURL, "website")
+        merged.collectionIDs.subtract(base.collectionIDs.subtracting(edited.collectionIDs))
+        merged.collectionIDs.formUnion(edited.collectionIDs.subtracting(base.collectionIDs))
+        return merged
+    }
 }
 
 public struct RecipeCollection: Identifiable, Hashable, Sendable {

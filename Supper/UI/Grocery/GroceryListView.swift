@@ -20,7 +20,14 @@ struct GroceryListView: View {
             if !shoppingRecipes.isEmpty {
                 Section {
                     DisclosureGroup(isExpanded: $showingRecipes) {
-                        EmptyView()
+                        ForEach(shoppingRecipes) { recipe in
+                            NavigationLink { RecipeDetailView(recipeID: recipe.id) } label: {
+                                shoppingRecipeLabel(recipe)
+                            }
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+                        }
                     } label: {
                         HStack {
                             Text("Shopping for").font(.headline)
@@ -32,16 +39,6 @@ struct GroceryListView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 4, trailing: 20))
-                    if showingRecipes {
-                        ForEach(shoppingRecipes) { recipe in
-                            NavigationLink { RecipeDetailView(recipeID: recipe.id) } label: {
-                                shoppingRecipeLabel(recipe)
-                            }
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
-                        }
-                    }
                 }
                 .listSectionSeparator(.hidden)
             }
@@ -73,6 +70,11 @@ struct GroceryListView: View {
         .background(SupperStyle.canvas)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Groceries")
+        .onChange(of: store.activeHouseholdID) { _, _ in
+            newItem = ""
+            showingRecipes = true
+            showingClearAll = false
+        }
         .toolbar {
             if !store.groceryItems.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -195,16 +197,16 @@ private struct GroceryRow: View {
             catch { store.errorMessage = error.localizedDescription }
         } label: {
             HStack(spacing: 12) {
+                Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(item.isChecked ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
                 IngredientLineItem(
                     name: item.name,
                     amount: [item.quantity, item.unit].filter { !$0.isEmpty }.joined(separator: " "),
                     detail: recipeNames,
                     isChecked: item.isChecked
                 )
-                Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(item.isChecked ? Color.primary : Color.secondary)
-                    .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(.rect)

@@ -6,6 +6,88 @@ import XCTest
         continueAfterFailure = false
     }
 
+    func testSimulatorPhotoLibrary() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test uses the simulator’s seeded Photos library.")
+        #else
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-dark", "--editorial-photo-ui-testing"]
+        app.launch()
+        XCTAssertTrue(app.buttons["addRecipe"].waitForExistence(timeout: 15))
+        capture(app, "Library in dark mode")
+        app.buttons["addRecipe"].tap()
+        app.buttons["chooseMealPhoto"].tap()
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15))
+        // Photos exposes each thumbnail as a non-interactive image inside
+        // the system grid. Tap that image’s actual centre in the picker.
+        let tile = photo.frame
+        XCTAssertTrue(app.frame.contains(tile))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: tile.midX, dy: tile.midY)).tap()
+        let create = app.buttons["createEditorialPhoto"]
+        XCTAssertTrue(create.waitForExistence(timeout: 15))
+        capture(app, "Imported from Photos")
+        create.tap()
+        let review = app.buttons["reviewEditorialPhoto"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        review.tap()
+        app.segmentedControls["photoComparison"].buttons["Original"].tap()
+        app.buttons["keepOriginalPhoto"].tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertFalse(review.exists)
+        let title = app.textFields["Recipe name"]
+        title.tap()
+        title.typeText("Sunday dinner\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons["Save"].tap()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sunday dinner")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        capture(app, "Saved after keeping original")
+        #endif
+    }
+
+    func testSaveMealWhileCreatingCoverThenReviewAndAddDetails() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--editorial-photo-ui-testing"]
+        app.launch()
+        XCTAssertTrue(app.buttons["addRecipe"].waitForExistence(timeout: 15))
+        app.buttons["addRecipe"].tap()
+        XCTAssertFalse(app.buttons["editIngredients"].exists)
+        app.buttons["sampleMealPhoto"].tap()
+        XCTAssertTrue(app.buttons["createEditorialPhoto"].waitForExistence(timeout: 10))
+        let name = app.textFields["Recipe name"]
+        name.tap()
+        name.typeText("Roast chicken\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        capture(app, "Meal photo ready to save")
+        app.buttons["createEditorialPhoto"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["creatingEditorialPhoto"].waitForExistence(timeout: 3))
+        app.navigationBars.buttons["Save"].tap()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Roast chicken")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let review = app.buttons["reviewEditorialPhoto"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        capture(app, "Saved original with editorial preview ready")
+        review.tap()
+        let comparison = app.segmentedControls["photoComparison"]
+        XCTAssertTrue(comparison.waitForExistence(timeout: 5))
+        comparison.buttons["Original"].tap()
+        XCTAssertTrue(comparison.buttons["Original"].isSelected)
+        XCTAssertTrue(app.buttons["keepOriginalPhoto"].exists)
+        comparison.buttons["Generated"].tap()
+        capture(app, "Compare the editorial cover")
+        app.buttons["applyRecipePhoto"].tap()
+        XCTAssertTrue(app.buttons["completeRecipe"].waitForExistence(timeout: 5))
+        XCTAssertFalse(review.exists)
+        XCTAssertTrue(app.buttons["Notes"].exists)
+        app.buttons["completeRecipe"].tap()
+        XCTAssertTrue(app.buttons["editIngredients"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["Recipe name"].value as? String, "Roast chicken")
+        XCTAssertTrue(app.buttons["editMethod"].exists)
+        capture(app, "Add ingredients and steps later")
+    }
+
     func testOpenAIKeyCanBeSavedReplacedAndRemovedWithoutSendingRequests() {
         let app = launch()
         app.buttons["Library options"].tap()
@@ -19,6 +101,7 @@ import XCTest
             XCTFail("Key save failed: \(app.alerts.debugDescription)"); return
         }
         XCTAssertTrue(app.buttons["Test connection"].exists)
+        XCTAssertTrue(app.buttons["checkEditorialModel"].exists)
         capture(app, "OpenAI key settings")
         // Never test a live connection with a fixture key.
         app.terminate(); app.launch()
@@ -27,8 +110,12 @@ import XCTest
         let replacement = app.secureTextFields["openAIKeyInput"]
         replacement.tap(); replacement.typeText("sk-ui-test-replacement-key-1234567890")
         app.buttons["saveOpenAIKey"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["openAIKeyStatus"].waitForExistence(timeout: 5))
         app.buttons["Remove key"].tap()
-        app.buttons["confirmRemoveOpenAIKey"].firstMatch.tap()
+        let confirm = app.buttons["confirmRemoveOpenAIKey"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["Connect your OpenAI account"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Test connection"].exists)
     }
@@ -39,8 +126,8 @@ import XCTest
         XCTAssertTrue(launcher.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["closeRecipeChat"].exists)
         XCTAssertLessThan(launcher.frame.height, 65)
-        XCTAssertGreaterThanOrEqual(launcher.frame.minX, 24)
-        capture(app, "Compact recipe chat input")
+        XCTAssertTrue(launcher.isHittable)
+        capture(app, "Recipe assistant in the editor toolbar")
         app.swipeUp()
         let source = app.textFields["Website URL (optional)"]
         if source.frame.maxY >= launcher.frame.minY { app.collectionViews.firstMatch.swipeUp() }
@@ -70,15 +157,30 @@ import XCTest
         app.scrollViews["recipeChatMessages"].swipeDown()
         XCTAssertTrue(app.buttons["closeRecipeChat"].exists)
         if app.keyboards.firstMatch.exists { app.buttons["hideRecipeChatKeyboard"].tap() }
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
-        dragChatGrabber(app, to: 0.08)
-        let largeHeight = app.scrollViews["recipeChatMessages"].frame.height
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        // Dragging an already expanded grabber a few points counts as a tap
+        // on iOS, which toggles the sheet back down to medium.
+        if app.buttons["closeRecipeChat"].frame.minY > app.frame.height * 0.3 {
+            dragChatGrabber(app, to: 0.08)
+        }
+        let messages = app.scrollViews["recipeChatMessages"]
+        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            messages.frame.height > app.frame.height * 0.6
+        }, object: messages)
+        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
+        let largeHeight = messages.frame.height
         dragChatGrabber(app, to: 0.52)
         XCTAssertTrue(app.buttons["closeRecipeChat"].exists)
-        XCTAssertLessThan(app.scrollViews["recipeChatMessages"].frame.height, largeHeight - 60)
+        let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            messages.frame.height < largeHeight - 60
+        }, object: messages)
+        XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
         capture(app, "Native chat sheet at medium height")
         dragChatGrabber(app, to: 0.08)
-        XCTAssertGreaterThan(app.scrollViews["recipeChatMessages"].frame.height, largeHeight - 30)
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            messages.frame.height > largeHeight - 30
+        }, object: messages)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         dragChatGrabber(app, to: 0.98)
         XCTAssertTrue(launcher.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["closeRecipeChat"].exists)
@@ -130,6 +232,7 @@ import XCTest
         app.navigationBars.buttons.element(boundBy: 0).tap()
         collapseRecipeChat(app)
         app.buttons["Cancel"].tap()
+        app.buttons["Discard Changes"].firstMatch.tap()
         XCTAssertTrue(app.buttons["editRecipe"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Manual garnish"].exists)
     }
@@ -216,12 +319,17 @@ import XCTest
                     withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
+    private func openDiscoveryFromLibrary(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Library options"].waitForExistence(timeout: 15))
+        app.buttons["Library options"].tap()
+        app.buttons["openRecipeDiscovery"].tap()
+    }
+
     func testDiscoveryLoadingCanBeCancelledAndKeepsThePrompt() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--discovery-ui-testing", "--discovery-loading-ui-testing"]
         app.launch()
-        XCTAssertTrue(app.buttons["openRecipeDiscovery"].waitForExistence(timeout: 15))
-        app.buttons["openRecipeDiscovery"].tap()
+        openDiscoveryFromLibrary(app)
         capture(app, "Native craving form")
         app.buttons["A cosy one-pot dinner"].tap()
         app.buttons["findDiscoveryRecipes"].tap()
@@ -248,6 +356,7 @@ import XCTest
         app.buttons["applyChatCollections"].tap()
         XCTAssertTrue(app.buttons["undoRecipeAIEdit"].waitForExistence(timeout: 5))
         collapseRecipeChat(app); app.buttons["Cancel"].tap()
+        app.buttons["Discard Changes"].firstMatch.tap()
         app.buttons["Recipe options"].tap(); app.buttons["Collections"].tap()
         XCTAssertTrue(app.switches["Weeknight"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["Weeknight"].value as? String, "0")
@@ -312,7 +421,9 @@ import XCTest
         XCTAssertTrue(app.buttons["reviewChatPhoto"].waitForExistence(timeout: 5))
         capture(app, "Liquid Glass chat with photo options")
         app.scrollViews["chatPhotoCarousel"].swipeLeft()
-        app.buttons["previewChatPhoto-2"].tap()
+        let preview = app.buttons["previewChatPhoto-2"]
+        XCTAssertTrue(preview.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        preview.tap()
         XCTAssertTrue(app.segmentedControls["photoComparison"].waitForExistence(timeout: 5))
         let original = app.segmentedControls["photoComparison"].buttons["Original"]
         let generated = app.segmentedControls["photoComparison"].buttons["Generated"]
@@ -350,8 +461,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--discovery-ui-testing"]
         app.launch()
-        XCTAssertTrue(app.buttons["openRecipeDiscovery"].waitForExistence(timeout: 15))
-        app.buttons["openRecipeDiscovery"].tap()
+        openDiscoveryFromLibrary(app)
         app.buttons["A cosy one-pot dinner"].tap()
         app.buttons["findDiscoveryRecipes"].tap()
         let card = app.buttons["discoveryTopCard"]
@@ -378,7 +488,7 @@ import XCTest
         expectDiscoveryCard(app, title: "Lemon chicken bowls edited")
         app.buttons["closeDiscovery"].tap()
         XCTAssertFalse(app.staticTexts["Lemon chicken bowls edited"].exists)
-        app.buttons["openRecipeDiscovery"].tap()
+        openDiscoveryFromLibrary(app)
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         app.swipeUp()
         app.buttons["keepDiscoveryRecipe"].tap()
@@ -403,8 +513,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--discovery-ui-testing"]
         app.launch()
-        XCTAssertTrue(app.buttons["openRecipeDiscovery"].waitForExistence(timeout: 15))
-        app.buttons["openRecipeDiscovery"].tap()
+        openDiscoveryFromLibrary(app)
         app.buttons["A cosy one-pot dinner"].tap()
         app.buttons["findDiscoveryRecipes"].tap()
         let card = app.buttons["discoveryTopCard"]
@@ -519,6 +628,8 @@ import XCTest
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap(); search.typeText("Chicken\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Results"].waitForExistence(timeout: 5))
         app.buttons["durationFilter"].tap()
         app.buttons["Up to 30 min"].tap()
         XCTAssertEqual(app.buttons["durationFilter"].value as? String, "Active")
@@ -551,6 +662,7 @@ import XCTest
         XCTAssertTrue(app.buttons["clearFilters"].isHittable)
         app.buttons["clearFilters"].tap()
         XCTAssertEqual(app.buttons["durationFilter"].value as? String, "Not active")
+        XCTAssertEqual(app.searchFields.firstMatch.value as? String, "Chicken")
     }
     func testEditorCancelKeepsRecipeAndSingleReactionControl() {
         let app = launch(); openRecipe(app)
@@ -560,6 +672,7 @@ import XCTest
         let title = app.textFields["Recipe name"]
         XCTAssertTrue(title.waitForExistence(timeout: 5)); title.tap(); title.typeText(" edited")
         app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Discard Changes"].firstMatch.tap()
         XCTAssertTrue(app.buttons["editRecipe"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Chicken with rice"].exists)
         XCTAssertFalse(app.staticTexts["Chicken with rice edited"].exists)
@@ -699,6 +812,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["500 g Lean beef mince"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Cancel"].tap()
+        app.buttons["Discard Changes"].firstMatch.tap()
         app.swipeUp()
         XCTAssertFalse(app.staticTexts["500 g Lean beef mince"].exists)
     }

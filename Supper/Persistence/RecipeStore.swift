@@ -109,9 +109,14 @@ final class RecipeStore: ObservableObject {
     }
 
     /// All UI writes are atomic. A failure rolls back managed objects, while the editor retains its value draft.
-    func mutate(_ action: (NSManagedObjectContext, SupperLibraryMO) throws -> Void) throws {
+    func mutate(groceriesOnly: Bool = false, _ action: (NSManagedObjectContext, SupperLibraryMO) throws -> Void) throws {
         let root = try requireLibrary(); let context = persistence.container.viewContext
-        do { try action(context, root); if context.hasChanges { try context.save() }; try refresh() }
+        do {
+            try action(context, root)
+            if context.hasChanges { try context.save() }
+            if groceriesOnly { refreshGroceries(for: root) }
+            else { try refresh() }
+        }
         catch { context.rollback(); throw error }
     }
     func assign(_ object: NSManagedObject, root: SupperLibraryMO, context: NSManagedObjectContext) {
@@ -152,6 +157,34 @@ final class RecipeStore: ObservableObject {
             apply(recipe, to: object, context: context, root: root)
         }
     }
+    /// Commit only the cover and its provenance. Another household member
+    /// can edit the method, reactions or notes while generation is in flight.
+    func acceptCover(_ proposal: RecipePhotoProposal, recipeID: UUID, householdID: UUID) throws {
+        try mutate { context, root in
+            guard root.id == householdID, let record = try fetchRecipeObject(recipeID, context: context) else {
+                throw SupperError.invalid("This recipe is no longer in the active household.")
+            }
+            let current = RecipeDraft(imageData: record.imageData, notes: record.notes ?? "")
+            let updated = try proposal.applying(to: current)
+            record.imageData = updated.imageData
+            record.notes = updated.notes
+        }
+    }
+
+    /// Read inside the write operation so an incoming change that hasn't
+    /// reached the published array yet also participates in conflict checks.
+    func saveDraft(_ draft: RecipeDraft, original: Recipe, householdID: UUID) throws {
+        try mutate { context, root in
+            guard root.id == householdID, let record = try fetchRecipeObject(original.id, context: context) else {
+                throw SupperError.invalid("The original recipe is unavailable. Your draft is still here.")
+            }
+            let latest = Self.domainRecipe(record, members: members, collections: collections)
+            let merged = try draft.merging(changesFrom: original, into: latest)
+            try validate(merged)
+            if merged != latest { apply(merged, to: record, context: context, root: root) }
+        }
+    }
+
     private func validate(_ recipe: Recipe) throws {
         guard !recipe.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SupperError.invalid("Add a recipe title before saving.") }
         guard recipe.servings.map({ $0 > 0 }) ?? true, recipe.durationMinutes.map({ $0 > 0 }) ?? true else {
@@ -166,7 +199,7 @@ final class RecipeStore: ObservableObject {
     }
 
     func addIngredientsToGroceryList(from recipe: Recipe, ingredients: [Ingredient], operationID: UUID) throws {
-        try mutate { context, root in
+        try mutate(groceriesOnly: true) { context, root in
             let request = NSFetchRequest<GroceryItemMO>(entityName: "GroceryItem")
             request.predicate = NSPredicate(format: "library == %@", root)
             let existing = try context.fetch(request)
@@ -187,7 +220,7 @@ final class RecipeStore: ObservableObject {
     func addGroceryItem(name: String) throws {
         let ingredient = IngredientLineParser.parse(name)
         guard !ingredient.name.isEmpty else { return }
-        try mutate { context, root in
+        try mutate(groceriesOnly: true) { context, root in
             let item = GroceryItemMO(entity: NSEntityDescription.entity(forEntityName: "GroceryItem", in: context)!, insertInto: context); assign(item, root: root, context: context)
             item.id = UUID(); item.name = ingredient.name; item.quantity = ingredient.quantity; item.unit = ingredient.unit
             item.isChecked = false; item.removed = false; item.library = root
@@ -205,7 +238,7 @@ final class RecipeStore: ObservableObject {
         try changeContributions(ids) { $0.removed = true }
     }
     func clearAllGroceryItems() throws {
-        try mutate { _, root in
+        try mutate(groceriesOnly: true) { _, root in
             for item in root.groceryItems?.allObjects as? [GroceryItemMO] ?? [] { item.removed = true }
         }
     }
@@ -251,7 +284,7 @@ final class RecipeStore: ObservableObject {
     }
 
     private func changeContributions(_ ids: [UUID], action: (GroceryItemMO) -> Void) throws {
-        try mutate { context, root in
+        try mutate(groceriesOnly: true) { context, root in
             let request = NSFetchRequest<GroceryItemMO>(entityName: "GroceryItem")
             request.predicate = NSPredicate(format: "library == %@", root)
             let objects = try context.fetch(request)
@@ -467,25 +500,36 @@ final class RecipeStore: ObservableObject {
         collections = [RecipeCollection.explore] + storedSections.filter {
             $0.id != RecipeCollection.allRecipesID && $0.id != RecipeCollection.exploreID && $0.order != Self.tagCatalogOrder
         }
-        recipes = (root.recipes?.allObjects as? [RecipeMO] ?? []).map { Self.domainRecipe($0, members: members, collections: collections) }.sorted { $0.createdAt > $1.createdAt }
+        let updatedRecipes = (root.recipes?.allObjects as? [RecipeMO] ?? []).map { Self.domainRecipe($0, members: members, collections: collections) }.sorted { $0.createdAt > $1.createdAt }
+        if recipes != updatedRecipes { recipes = updatedRecipes }
         let declaredTags = storedSections.filter { $0.order == Self.tagCatalogOrder }.map(\.name)
         tags = RecipeTagNames.normalized(declaredTags + recipes.flatMap(\.tags)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-        let contributions = (root.groceryItems?.allObjects as? [GroceryItemMO] ?? []).filter { $0.removed?.boolValue != true }
+        refreshGroceries(for: root)
+    }
+
+    private func refreshGroceries(for root: SupperLibraryMO) {
+        let objects = root.groceryItems?.allObjects as? [GroceryItemMO] ?? []
+        let contributions = objects.filter { $0.removed?.boolValue != true }
         // A repeated operation delivered twice is projected once; a removed copy suppresses retries.
-        let removedKeys = Set((root.groceryItems?.allObjects as? [GroceryItemMO] ?? []).filter { $0.removed?.boolValue == true }.compactMap(\.operationKey))
+        let removedKeys = Set(objects.filter { $0.removed?.boolValue == true }.compactMap(\.operationKey))
         var seen = Set<String>()
-        groceryItems = GroceryMerging.merge(contributions.sorted {
+        let updatedItems = GroceryMerging.merge(contributions.sorted {
             if ($0.isChecked?.boolValue ?? false) != ($1.isChecked?.boolValue ?? false) { return $0.isChecked?.boolValue == true }
             return ($0.id?.uuidString ?? "") < ($1.id?.uuidString ?? "")
         }.filter {
             guard let key = $0.operationKey else { return true }
             return !removedKeys.contains(key) && seen.insert(key).inserted
         }.map(Self.domainGroceryItem))
+        if groceryItems != updatedItems { groceryItems = updatedItems }
     }
 
     private func observeChanges() {
+        let viewContext = persistence.container.viewContext
         for name in [NSNotification.Name.NSPersistentStoreRemoteChange, NSNotification.Name.NSManagedObjectContextDidSave] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self, weak viewContext] note in
+                // Local mutations publish synchronously. Other contexts and
+                // remote imports still need a full household projection.
+                if let writer = note.object as? NSManagedObjectContext, writer === viewContext { return }
                 Task { @MainActor in
                     guard let self, self.isReady else { return }
                     do { try self.refresh() } catch { self.cloudMessage = error.localizedDescription }

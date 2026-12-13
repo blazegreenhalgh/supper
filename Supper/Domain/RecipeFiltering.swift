@@ -22,13 +22,15 @@ public struct RecipeFilter: Equatable, Sendable {
         case any = "Any reaction", mine = "I reacted", household = "Household favourites"
     }
     public init() {}
-    public var isActive: Bool { !query.isEmpty || maximumMinutes != nil || !tags.isEmpty || !collectionIDs.isEmpty || reaction != .any }
+    public var isActive: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFilters }
+    public var hasFilters: Bool { maximumMinutes != nil || !tags.isEmpty || !collectionIDs.isEmpty || reaction != .any }
     public func matches(_ recipe: Recipe, collections: [RecipeCollection], memberID: String, members: [HouseholdMember] = []) -> Bool {
         if let maximumMinutes, !(recipe.durationMinutes.map { $0 <= maximumMinutes } ?? false) { return false }
         if !tags.allSatisfy({ tag in recipe.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }) { return false }
         if !collectionIDs.isSubset(of: recipe.collectionIDs) { return false }
         if reaction == .mine && !recipe.reactions.contains(where: { ReactionIdentity.canonical($0.personID, members: members) == ReactionIdentity.canonical(memberID, members: members) }) { return false }
         if reaction == .household && !recipe.reactions.contains(where: { ["❤️", "😍", "👍"].contains($0.emoji) }) { return false }
+        guard !query.isEmpty else { return true }
         let names = collections.filter { recipe.collectionIDs.contains($0.id) }.map(\.name)
         let haystack = ([recipe.title, recipe.notes] + recipe.tags + recipe.ingredients.map(\.name) + names).joined(separator: " ")
         return query.split(whereSeparator: \.isWhitespace).allSatisfy { haystack.localizedCaseInsensitiveContains(String($0)) }
